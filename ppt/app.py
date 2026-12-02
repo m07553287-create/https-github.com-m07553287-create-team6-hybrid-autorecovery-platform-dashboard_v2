@@ -518,6 +518,55 @@ def convert_pdf_to_pngs(pdf_path: str, deck_path: str, deck_id: str, ver: int = 
     return [f"/uploads/decks/{deck_id}/{f}{suffix}" for f in pngs]
 
 
+def _patch_pptx_single_line_boxes(pptx_in: str, pptx_out: str) -> None:
+    """Canva/PowerPoint에서 1줄 높이(cy <= 1.65*fontHeight)로 만든 단일 문단 텍스트박스가
+    Linux 폰트 메트릭 미세 차이로 2줄 줄바꿈·겹침되는 현상을 방지하기 위해 wrap="none"을 적용한다."""
+    ns = {
+        "p": "http://schemas.openxmlformats.org/presentationml/2006/main",
+        "a": "http://schemas.openxmlformats.org/drawingml/2006/main",
+    }
+    with zipfile.ZipFile(pptx_in, "r") as zin, zipfile.ZipFile(pptx_out, "w", zipfile.ZIP_DEFLATED) as zout:
+        for item in zin.infolist():
+            data = zin.read(item.filename)
+            if item.filename.startswith("ppt/slides/slide") and item.filename.endswith(".xml"):
+                try:
+                    txt = data.decode("utf-8")
+                    for m in re.finditer(r'xmlns:([A-Za-z0-9_]+)="([^"]+)"', txt):
+                        ET.register_namespace(m.group(1), m.group(2))
+                    root = ET.fromstring(data)
+                    changed = False
+                    for sp in root.findall(".//p:sp", ns):
+                        txBody = sp.find("p:txBody", ns)
+                        xfrm = sp.find("p:spPr/a:xfrm", ns)
+                        if txBody is None or xfrm is None:
+                            continue
+                        ext = xfrm.find("a:ext", ns)
+                        bodyPr = txBody.find("a:bodyPr", ns)
+                        if ext is None or bodyPr is None:
+                            continue
+                        cy = int(ext.attrib.get("cy", 0))
+                        if cy <= 0:
+                            continue
+                        paras = txBody.findall("a:p", ns)
+                        non_empty = [
+                            p for p in paras
+                            if "".join(t.text or "" for t in p.findall(".//a:t", ns)).strip()
+                        ]
+                        if len(non_empty) != 1 or txBody.findall(".//a:br", ns):
+                            continue
+                        rprs = txBody.findall(".//a:rPr", ns)
+                        max_sz = max([int(r.attrib.get("sz", 1800)) for r in rprs] or [1800])
+                        line_h = max_sz * 127  # 1pt = 12700 EMU, sz = 1/100 pt
+                        if cy <= line_h * 1.65 and bodyPr.attrib.get("wrap") != "none":
+                            bodyPr.attrib["wrap"] = "none"
+                            changed = True
+                    if changed:
+                        data = ET.tostring(root, encoding="utf-8", xml_declaration=True)
+                except Exception:
+                    pass
+            zout.writestr(item, data)
+
+
 def _patch_odp_korean_layout(odp_in: str, odp_out: str) -> None:
     """LibreOffice가 PPTX 임포트 시 자동 삽입하는 한영 자간(ideograph-alpha) 및 중국어(SC) 폴백을 제거해
     PowerPoint/Canva 원본과 동일한 줄바꿈·레이아웃을 유지한다."""
@@ -541,8 +590,8 @@ def convert_pptx_to_pdf(pptx_path: str, deck_path: str) -> str:
     profile_dir = os.path.join(deck_path, ".lo_profile")
     shutil.rmtree(profile_dir, ignore_errors=True)
     os.makedirs(profile_dir, exist_ok=True)
-    # 기존 임시 PDF/ODP 제거
-    for old_name in ("source.pdf", "source.odp", "source_fixed.odp", "source_fixed.pdf"):
+    # 기존 임시 파일 제거
+    for old_name in ("source.pdf", "source.odp", "source_patched.pptx", "source_patched.odp", "source_fixed.odp", "source_fixed.pdf"):
         old_p = os.path.join(deck_path, old_name)
         if os.path.isfile(old_p):
             try:
@@ -550,9 +599,15 @@ def convert_pptx_to_pdf(pptx_path: str, deck_path: str) -> str:
             except Exception:
                 pass
     try:
-        # 1단계: PPTX → ODP 변환 후 한영 자동자간(ideograph-alpha)·CJK SC 폴백 보정
+        # 1단계: PPTX 단일 줄 박스 wrap="none" 전처리 → ODP 변환 → 한영 자동자간(ideograph-alpha)·CJK SC 보정
         convert_src = pptx_path
+        patched_pptx = os.path.join(deck_path, "source_patched.pptx")
         if pptx_path.lower().endswith(".pptx"):
+            try:
+                _patch_pptx_single_line_boxes(pptx_path, patched_pptx)
+                odp_input = patched_pptx if os.path.isfile(patched_pptx) else pptx_path
+            except Exception:
+                odp_input = pptx_path
             cmd_odp = [
                 soffice,
                 "--headless",
@@ -562,10 +617,15 @@ def convert_pptx_to_pdf(pptx_path: str, deck_path: str) -> str:
                 f"-env:UserInstallation=file://{profile_dir}",
                 "--convert-to", "odp",
                 "--outdir", deck_path,
-                pptx_path,
+                odp_input,
             ]
             res_odp = subprocess.run(cmd_odp, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=240)
-            odp_raw = os.path.join(deck_path, os.path.splitext(os.path.basename(pptx_path))[0] + ".odp")
+            odp_raw = os.path.join(deck_path, os.path.splitext(os.path.basename(odp_input))[0] + ".odp")
+            if os.path.isfile(patched_pptx):
+                try:
+                    os.remove(patched_pptx)
+                except Exception:
+                    pass
             if res_odp.returncode == 0 and os.path.isfile(odp_raw):
                 odp_fixed = os.path.join(deck_path, "source_fixed.odp")
                 _patch_odp_korean_layout(odp_raw, odp_fixed)
