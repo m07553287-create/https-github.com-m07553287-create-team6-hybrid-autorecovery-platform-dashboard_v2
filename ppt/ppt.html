@@ -1,0 +1,1315 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>팀6 하이브리드 멀티클라우드 DR 라이브 PPT 회의실</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    height: 100%;
+    background: #080e1a;
+    color: #f1f5f9;
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Pretendard', sans-serif;
+    overflow: hidden;
+  }
+  .app-container {
+    display: flex;
+    flex-direction: column;
+    height: 100vh;
+    position: relative;
+  }
+
+  /* 상단 회의실 컨트롤러 바 */
+  .top-bar {
+    background: #0f172a;
+    border-bottom: 1px solid #1e293b;
+    padding: 8px 16px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-shrink: 0;
+    gap: 10px;
+    z-index: 50;
+    transition: transform 0.25s ease, opacity 0.25s ease;
+  }
+  .top-left {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .room-title {
+    font-size: 14px;
+    font-weight: 800;
+    color: #38bdf8;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    white-space: nowrap;
+  }
+  .live-pill {
+    background: #dc2626;
+    color: #fff;
+    font-size: 10px;
+    font-weight: 800;
+    padding: 2px 7px;
+    border-radius: 12px;
+    letter-spacing: 0.5px;
+    animation: blink 1.2s infinite;
+  }
+  @keyframes blink { 0%, 100% { opacity: 1; } 50% { opacity: 0.4; } }
+
+  .presenter-badge {
+    background: #1e293b;
+    border: 1px solid #334155;
+    padding: 4px 10px;
+    border-radius: 6px;
+    font-size: 12px;
+    color: #f59e0b;
+    font-weight: 700;
+    white-space: nowrap;
+  }
+
+  .nav-controls {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .nav-btn {
+    background: #1e293b;
+    border: 1px solid #334155;
+    color: #e2e8f0;
+    padding: 6px 12px;
+    border-radius: 6px;
+    font-size: 12.5px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: 0.15s;
+    user-select: none;
+    white-space: nowrap;
+  }
+  .nav-btn:hover { background: #334155; color: #fff; }
+  .nav-btn:active { transform: translateY(1px); }
+  .nav-btn.primary { background: #2563eb; border-color: #3b82f6; color: #fff; }
+  .nav-btn.primary:hover { background: #1d4ed8; }
+  .nav-btn.special { background: #059669; border-color: #10b981; color: #fff; }
+  .nav-btn.special:hover { background: #047857; }
+  .nav-btn.zep { background: #7c3aed; border-color: #8b5cf6; color: #fff; }
+  .nav-btn.zep:hover { background: #6d28d9; }
+
+  .slide-counter {
+    font-size: 13.5px;
+    font-weight: 800;
+    color: #94a3b8;
+    padding: 0 6px;
+    min-width: 65px;
+    text-align: center;
+    font-family: monospace;
+  }
+  .slide-counter b { color: #38bdf8; font-size: 15.5px; }
+
+  .top-right {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .sync-badge {
+    padding: 5px 9px;
+    border-radius: 6px;
+    font-size: 11px;
+    font-weight: 700;
+    cursor: pointer;
+    user-select: none;
+    border: 1px solid transparent;
+  }
+  .sync-on { background: rgba(16, 185, 129, 0.2); border-color: #10b981; color: #34d399; }
+  .sync-off { background: rgba(239, 68, 68, 0.2); border-color: #ef4444; color: #f87171; }
+  .laser-btn {
+    background: #1e293b;
+    border: 1px solid #334155;
+    color: #cbd5e1;
+    padding: 6px 11px;
+    border-radius: 6px;
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+  }
+  .laser-btn.active { background: #dc2626; border-color: #ef4444; color: #fff; }
+
+  /* 중앙 슬라이드 뷰어 영역 */
+  .workspace {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    padding: 12px 18px 6px;
+    position: relative;
+    overflow: hidden;
+  }
+  .slide-frame {
+    width: 100%;
+    max-width: 1320px;
+    aspect-ratio: 16 / 9;
+    max-height: calc(100vh - 160px);
+    background: #0f172a;
+    border: 1px solid #334155;
+    border-radius: 12px;
+    box-shadow: 0 10px 35px rgba(0,0,0,0.65);
+    position: relative;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    transition: all 0.25s ease;
+  }
+
+  /* ZEP 공유 클린 모드 스타일 */
+  body.zep-clean-mode .top-bar {
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    transform: translateY(-100%);
+    opacity: 0;
+  }
+  body.zep-clean-mode .top-bar:hover,
+  body.zep-clean-mode .hover-trigger:hover + .top-bar {
+    transform: translateY(0);
+    opacity: 1;
+  }
+  body.zep-clean-mode .notes-drawer,
+  body.zep-clean-mode .thumb-bar {
+    display: none !important;
+  }
+  body.zep-clean-mode .workspace {
+    padding: 0 !important;
+  }
+  body.zep-clean-mode .slide-frame {
+    max-width: 100vw;
+    max-height: 100vh;
+    border-radius: 0;
+    border: none;
+    box-shadow: none;
+  }
+
+  /* ZEP 완전 무인 게스트 수신 전용 뷰 (헤더·메뉴·컨트롤러 일체 완전 제거, 오직 16:9 슬라이드만 송출) */
+  body.zep-cast-mode {
+    background: #000000 !important;
+    overflow: hidden !important;
+    cursor: none !important;
+    user-select: none;
+  }
+  body.zep-cast-mode .top-bar,
+  body.zep-cast-mode .notes-drawer,
+  body.zep-cast-mode .thumb-bar,
+  body.zep-cast-mode .zep-badge,
+  body.zep-cast-mode .modal-overlay {
+    display: none !important;
+  }
+  body.zep-cast-mode .app-container {
+    height: 100vh !important;
+    width: 100vw !important;
+    background: #000000 !important;
+    overflow: hidden !important;
+  }
+  body.zep-cast-mode .workspace {
+    padding: 0 !important;
+    margin: 0 !important;
+    width: 100vw !important;
+    height: 100vh !important;
+    max-width: 100vw !important;
+    max-height: 100vh !important;
+    background: #000000 !important;
+    display: flex !important;
+    justify-content: center !important;
+    align-items: center !important;
+  }
+  body.zep-cast-mode .slide-frame {
+    width: 100vw !important;
+    height: 100vh !important;
+    max-width: 100vw !important;
+    max-height: 100vh !important;
+    aspect-ratio: 16 / 9 !important;
+    border-radius: 0 !important;
+    border: none !important;
+    box-shadow: none !important;
+    background: #000000 !important;
+  }
+
+  /* ZEP 모드 플로팅 알림 뱃지 */
+  .zep-badge {
+    position: absolute;
+    top: 14px;
+    right: 18px;
+    background: rgba(15, 23, 42, 0.85);
+    border: 1px solid rgba(139, 92, 246, 0.6);
+    color: #c4b5fd;
+    padding: 6px 12px;
+    border-radius: 20px;
+    font-size: 11px;
+    font-weight: 700;
+    display: none;
+    align-items: center;
+    gap: 6px;
+    z-index: 90;
+    backdrop-filter: blur(4px);
+    cursor: pointer;
+  }
+  body.zep-clean-mode .zep-badge {
+    display: flex;
+  }
+
+  /* 레이저 포인터 점 & 발신자 태그 */
+  #laser-dot {
+    position: absolute;
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    background: #ef4444;
+    box-shadow: 0 0 14px 5px #ef4444;
+    pointer-events: none;
+    transform: translate(-50%, -50%);
+    display: none;
+    z-index: 100;
+    transition: left 0.04s linear, top 0.04s linear;
+  }
+  #laser-tag {
+    position: absolute;
+    left: 14px;
+    top: -18px;
+    background: rgba(220, 38, 38, 0.9);
+    color: #fff;
+    font-size: 10px;
+    font-weight: 800;
+    padding: 1px 6px;
+    border-radius: 4px;
+    white-space: nowrap;
+  }
+
+  /* 슬라이드 내부 렌더러 */
+  .slide-content {
+    flex: 1;
+    padding: 34px 46px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    background: linear-gradient(145deg, #0b1329 0%, #030712 100%);
+    position: relative;
+    opacity: 1;
+    transition: opacity 0.15s ease-out;
+  }
+  .slide-content.fade-out {
+    opacity: 0.1;
+  }
+  .slide-header {
+    margin-bottom: 18px;
+    border-bottom: 1px solid rgba(255,255,255,0.08);
+    padding-bottom: 12px;
+  }
+  .slide-tag {
+    font-size: 11.5px;
+    font-weight: 800;
+    color: #38bdf8;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+    margin-bottom: 5px;
+  }
+  .slide-title {
+    font-size: 25px;
+    font-weight: 800;
+    color: #f8fafc;
+    line-height: 1.3;
+  }
+  .slide-body {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 14px;
+  }
+  .slide-footer {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 11px;
+    color: #64748b;
+    border-top: 1px solid rgba(255,255,255,0.06);
+    padding-top: 10px;
+    margin-top: 12px;
+  }
+
+  /* 카드 및 그리드 컴포넌트 */
+  .cards-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+    gap: 14px;
+  }
+  .card-box {
+    background: rgba(30, 41, 59, 0.6);
+    border: 1px solid #334155;
+    border-radius: 10px;
+    padding: 16px 18px;
+  }
+  .card-box.highlight {
+    border-color: #38bdf8;
+    background: rgba(14, 165, 233, 0.1);
+  }
+  .card-box h4 {
+    font-size: 14.5px;
+    color: #f8fafc;
+    margin-bottom: 8px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .card-box p {
+    font-size: 12.5px;
+    color: #cbd5e1;
+    line-height: 1.6;
+  }
+
+  /* 다이어그램 스타일 */
+  .arch-diagram {
+    background: #020617;
+    border: 1px solid #1e293b;
+    border-radius: 10px;
+    padding: 14px 18px;
+    font-family: monospace;
+    font-size: 12px;
+    line-height: 1.55;
+    color: #93c5fd;
+    white-space: pre;
+    overflow-x: auto;
+  }
+
+  /* 하단 슬라이드 썸네일 스트립 */
+  .thumb-bar {
+    background: #0b1120;
+    border-top: 1px solid #1e293b;
+    padding: 8px 16px;
+    display: flex;
+    gap: 8px;
+    overflow-x: auto;
+    flex-shrink: 0;
+    align-items: center;
+  }
+  .thumb-item {
+    background: #1e293b;
+    border: 2px solid #334155;
+    border-radius: 6px;
+    padding: 5px 10px;
+    font-size: 11px;
+    color: #94a3b8;
+    cursor: pointer;
+    white-space: nowrap;
+    user-select: none;
+    transition: 0.15s;
+    font-weight: 700;
+  }
+  .thumb-item:hover { border-color: #64748b; color: #fff; }
+  .thumb-item.active {
+    background: #0369a1;
+    border-color: #38bdf8;
+    color: #fff;
+    box-shadow: 0 0 10px rgba(56, 189, 248, 0.4);
+  }
+
+  /* 발표자 스피커 노트 */
+  .notes-drawer {
+    background: #0f172a;
+    border-top: 1px solid #334155;
+    padding: 7px 18px;
+    font-size: 12px;
+    color: #94a3b8;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-shrink: 0;
+  }
+  .notes-text {
+    color: #f1f5f9;
+    font-weight: 500;
+  }
+
+  /* 발표자 선택 모달 */
+  .modal-overlay {
+    position: fixed;
+    top: 0; left: 0; right: 0; bottom: 0;
+    background: rgba(0,0,0,0.7);
+    display: none;
+    justify-content: center;
+    align-items: center;
+    z-index: 1000;
+    backdrop-filter: blur(3px);
+  }
+  .modal-card {
+    background: #0f172a;
+    border: 1px solid #334155;
+    border-radius: 12px;
+    padding: 24px 28px;
+    width: 90%;
+    max-width: 440px;
+    box-shadow: 0 15px 40px rgba(0,0,0,0.8);
+  }
+  .modal-title {
+    font-size: 16px;
+    font-weight: 800;
+    color: #38bdf8;
+    margin-bottom: 12px;
+  }
+  .role-btn-group {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    margin: 14px 0;
+  }
+  .role-btn {
+    background: #1e293b;
+    border: 1px solid #334155;
+    color: #e2e8f0;
+    padding: 10px;
+    border-radius: 8px;
+    font-size: 12.5px;
+    font-weight: 700;
+    cursor: pointer;
+    text-align: center;
+  }
+  .role-btn:hover { background: #2563eb; color: #fff; border-color: #3b82f6; }
+
+  /* 덱/업로드 모달 확장 스타일 */
+  .modal-lg { max-width: 680px !important; }
+  .deck-item {
+    background: #1e293b;
+    border: 1px solid #334155;
+    border-radius: 8px;
+    padding: 12px 16px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 8px;
+    transition: 0.15s;
+  }
+  .deck-item:hover {
+    border-color: #38bdf8;
+    background: rgba(56, 189, 248, 0.05);
+  }
+  .deck-item.active-deck {
+    border-color: #10b981;
+    background: rgba(16, 185, 129, 0.1);
+  }
+  .drop-zone {
+    border: 2px dashed #475569;
+    border-radius: 10px;
+    padding: 26px 16px;
+    text-align: center;
+    cursor: pointer;
+    background: #020617;
+    transition: 0.2s;
+    margin: 12px 0;
+  }
+  .drop-zone:hover, .drop-zone.dragover {
+    border-color: #38bdf8;
+    background: rgba(56, 189, 248, 0.08);
+  }
+</style>
+</head>
+<body>
+
+<div class="app-container" id="app-container">
+  <!-- 상단 회의실 컨트롤러 바 -->
+  <header class="top-bar" id="top-bar">
+    <div class="top-left">
+      <a class="nav-btn" href="/" style="text-decoration:none; padding:6px 9px;" title="FIGTEAM 관제 포털로 돌아가기">← 포털</a>
+      <div class="room-title">
+        <span>📊 라이브 PPT</span>
+        <span class="live-pill">LIVE SYNC</span>
+      </div>
+      <!-- 자료 선택 & 업로드 버튼 -->
+      <button class="nav-btn" id="deck-selector-btn" onclick="openDeckModal()" style="background:#0f766e; border-color:#14b8a6; color:#fff;" title="발표할 자료를 선택하거나 전환합니다">📁 <span id="current-deck-label">자료: 기본 시연 덱</span> ▾</button>
+      <button class="nav-btn" onclick="openUploadModal()" style="background:#0369a1; border-color:#0284c7; color:#fff;" title="PPTX / PDF / 이미지 슬라이드 자료 업로드">📤 PPTX/PDF 업로드</button>
+
+      <div class="presenter-badge" id="presenter-badge">🎤 진행자: 이근규</div>
+      <button class="nav-btn special" id="btn-take-presenter" onclick="openPresenterModal()" title="내 발표 순서일 때 진행자를 선택해 슬라이드 제어권을 가져옵니다">🎤 진행자 선택</button>
+      <button class="nav-btn" id="btn-lock-toggle" onclick="togglePresenterLock()" style="padding:6px 9px; font-size:11.5px;" title="진행자만 슬라이드 제어 / 누구나 제어 전환">🔒 진행자만</button>
+    </div>
+
+    <!-- 슬라이드 이전/다음 버튼 -->
+    <div class="nav-controls">
+      <button class="nav-btn" onclick="prevSlide()">◀ 이전 (←)</button>
+      <div class="slide-counter"><b id="cur-slide-num">1</b> / <span id="total-slide-num">3</span></div>
+      <button class="nav-btn primary" onclick="nextSlide()">다음 (→) ▶</button>
+    </div>
+
+    <!-- 우측 도구: 동기화 모드, 레이저 포인터, ZEP 화면공유 모드 -->
+    <div class="top-right">
+      <span id="part-count-badge" style="font-size:11px; color:#94a3b8; font-weight:700; white-space:nowrap;" title="현재 라이브 접속자 수">👥 1명</span>
+      <button id="sync-mode-btn" class="sync-badge sync-on" onclick="toggleSyncMode()">동기화: 전체 연동 🟢</button>
+      <button id="laser-btn" class="laser-btn" onclick="toggleLaser()">🔴 레이저</button>
+      <button class="nav-btn" onclick="copyZepCastUrl()" style="background:#4c1d95; border-color:#7c3aed; color:#e9d5ff; font-size:11.5px; padding:6px 9px;" title="ZEP 임베드/화면공유용 수신 전용 URL(?view=zep)을 복사합니다">🔗 ZEP 링크</button>
+      <button class="nav-btn" onclick="openZepCastWindow()" style="background:#7c3aed; border-color:#8b5cf6; color:#fff; font-weight:800;" title="메뉴와 헤더가 완전히 제거된 ZEP 전체화면 수신 전용 창을 엽니다">📺 ZEP 수신창</button>
+      <button class="nav-btn zep" onclick="toggleZepMode()" title="현재 창에서 상하단 바를 숨깁니다 (H)">🖥️ 클린뷰</button>
+      <button class="nav-btn" onclick="toggleFullscreen()" style="padding:5px 9px;" title="브라우저 전체화면 (F)">⛶</button>
+    </div>
+  </header>
+
+  <!-- ZEP 공유 모드 가동 중 플로팅 알림 뱃지 -->
+  <div class="zep-badge" onclick="toggleZepMode()" title="클릭하면 일반 뷰로 복귀합니다">
+    <span>🖥️ ZEP 화면공유 중</span> · <span>일반 뷰 복귀 (ESC/H) ↻</span>
+  </div>
+
+  <!-- 메인 16:9 슬라이드 화면 -->
+  <main class="workspace" id="workspace">
+    <div class="slide-frame" id="slide-frame">
+      <div id="laser-dot"><span id="laser-tag"></span></div>
+      <div class="slide-content" id="slide-content">
+        <!-- JS로 현재 슬라이드 동적 렌더링 -->
+      </div>
+    </div>
+  </main>
+
+  <!-- 발표자 스피커 노트 -->
+  <div class="notes-drawer">
+    <div>💡 <b>발표 멘트 요약</b>: <span id="speaker-note" class="notes-text">-</span></div>
+    <div style="font-size:11px; color:#64748b;">방향키(←, →), Space, H(ZEP모드), F(전체화면)</div>
+  </div>
+
+  <!-- 하단 썸네일 스트립 -->
+  <nav class="thumb-bar" id="thumb-bar">
+    <!-- JS로 썸네일 버튼 생성 -->
+  </nav>
+</div>
+
+<!-- 발표자 변경 팝업 모달 -->
+<div class="modal-overlay" id="presenter-modal" onclick="if(event.target===this)closePresenterModal()">
+  <div class="modal-card">
+    <div class="modal-title">🎤 내 발표 순서로 변경 (발표권 인수)</div>
+    <div style="font-size:12.5px; color:#94a3b8; line-height:1.5;">
+      발표권을 획득하면 내가 슬라이드를 넘길 때 ZEP 화면 공유 화면과 모든 팀원의 화면이 즉시 함께 넘어갑니다.
+    </div>
+    
+    <div class="role-btn-group" style="grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));">
+      <div class="role-btn" onclick="setPresenterName('이근규')">👨‍💼 이근규 (총괄)</div>
+      <div class="role-btn" onclick="setPresenterName('백승호')">🖥️ 백승호</div>
+      <div class="role-btn" onclick="setPresenterName('정다운')">⚡ 정다운</div>
+      <div class="role-btn" onclick="setPresenterName('정혜빈')">💾 정혜빈</div>
+      <div class="role-btn" onclick="setPresenterName('최진태')">📊 최진태</div>
+    </div>
+
+    <div style="margin-top:10px;">
+      <input type="text" id="custom-name-input" placeholder="또는 직접 이름 입력 (예: 홍길동)" style="width:100%; padding:9px 12px; background:#020617; border:1px solid #334155; border-radius:6px; color:#fff; font-size:12.5px;">
+    </div>
+
+    <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:16px;">
+      <button class="nav-btn" onclick="closePresenterModal()">취소</button>
+      <button class="nav-btn primary" onclick="submitCustomPresenter()">발표권 가져오기</button>
+    </div>
+  </div>
+</div>
+
+<!-- 자료 선택 모달 -->
+<div class="modal-overlay" id="deck-modal" onclick="if(event.target===this)closeDeckModal()">
+  <div class="modal-card modal-lg">
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+      <div class="modal-title" style="margin:0;">📁 발표 자료 라이브러리</div>
+      <button class="nav-btn" onclick="closeDeckModal()" style="padding:4px 8px;">✕</button>
+    </div>
+    <div style="font-size:12.5px; color:#94a3b8; line-height:1.5; margin-bottom:14px;">
+      회의실에서 실시간 발표할 프레젠테이션 자료를 선택하세요.<br>
+      자료를 선택하면 ZEP 화면공유 화면과 모든 팀원의 화면이 즉시 1번 슬라이드로 자동 전환됩니다.
+    </div>
+    
+    <div id="deck-list-container" style="max-height:360px; overflow-y:auto; padding-right:4px;">
+      <!-- JS로 덱 카드 목록 렌더링 -->
+    </div>
+
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-top:16px; border-top:1px solid #1e293b; padding-top:14px;">
+      <button class="nav-btn" onclick="openUploadModal(); closeDeckModal();" style="background:#0284c7; border-color:#38bdf8; color:#fff;">📤 새 자료 업로드하기</button>
+      <button class="nav-btn" onclick="closeDeckModal()">닫기</button>
+    </div>
+  </div>
+</div>
+
+<!-- 새 자료 업로드 모달 -->
+<div class="modal-overlay" id="upload-modal" onclick="if(event.target===this)closeUploadModal()">
+  <div class="modal-card modal-lg">
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+      <div class="modal-title" style="margin:0;">📤 새 프레젠테이션 업로드 (PPTX / PDF / ZIP / 이미지)</div>
+      <button class="nav-btn" onclick="closeUploadModal()" style="padding:4px 8px;">✕</button>
+    </div>
+    <div style="font-size:12.5px; color:#94a3b8; line-height:1.5;">
+      <b>PowerPoint(.pptx/.ppt)</b> 또는 <b>PDF</b>를 올리면 서버에서 150DPI 고화질 슬라이드로 자동 변환되어 ZEP 화면과 모든 접속자에게 즉시 동기화됩니다. (이미지 묶음 ZIP, 다중 PNG/JPG 지원)
+    </div>
+
+    <div class="drop-zone" id="drop-zone" onclick="document.getElementById('file-input').click()">
+      <div style="font-size:32px; margin-bottom:8px;">📄</div>
+      <div style="font-size:14px; font-weight:700; color:#f1f5f9; margin-bottom:4px;">PPTX · PDF 또는 이미지 파일을 이곳에 끌어다 놓으세요</div>
+      <div style="font-size:12px; color:#94a3b8;">또는 클릭하여 파일 선택 (PPTX, PPT, PDF, ZIP, PNG, JPG / 최대 100MB)</div>
+      <div id="selected-file-info" style="margin-top:10px; font-size:13px; font-weight:bold; color:#38bdf8; display:none;"></div>
+    </div>
+    <input type="file" id="file-input" accept=".pptx,.ppt,.pdf,.png,.jpg,.jpeg,.webp,.zip" multiple style="display:none;" onchange="handleFileSelect(this.files)">
+
+    <div style="margin-top:12px;">
+      <label style="font-size:12px; color:#94a3b8; display:block; margin-bottom:4px;">프레젠테이션 제목 (선택):</label>
+      <input type="text" id="upload-title-input" placeholder="예: 팀6 하이브리드 DR 최종 시연 v2" style="width:100%; padding:9px 12px; background:#020617; border:1px solid #334155; border-radius:6px; color:#fff; font-size:12.5px;">
+    </div>
+
+    <div id="upload-status" style="margin-top:10px; font-size:12.5px; display:none; padding:8px 12px; border-radius:6px;"></div>
+
+    <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:16px;">
+      <button class="nav-btn" onclick="closeUploadModal()">취소</button>
+      <button class="nav-btn primary" id="upload-btn" onclick="submitUpload()" style="font-weight:bold;">⚡ 고화질 변환 및 발표 시작</button>
+    </div>
+  </div>
+</div>
+
+<script>
+// URL 파라미터 확인 (ZEP 수신 전용 모드 체크)
+const urlParams = new URLSearchParams(window.location.search);
+const isGuestCastMode = urlParams.get('view') === 'zep' || urlParams.get('mode') === 'cast' || urlParams.get('mode') === 'zep';
+
+if (isGuestCastMode) {
+  document.body.classList.add('zep-cast-mode');
+  // ZEP 수신창에서 더블클릭으로 전체화면 토글 지원
+  document.addEventListener('dblclick', () => {
+    if (!document.fullscreenElement) document.documentElement.requestFullscreen().catch(() => {});
+    else document.exitFullscreen().catch(() => {});
+  });
+}
+
+function openZepCastWindow() {
+  window.open('/ppt?view=zep', 'zep_cast_display', 'width=1920,height=1080,menubar=no,toolbar=no,location=no,status=no');
+}
+
+function copyZepCastUrl() {
+  const u = location.origin + '/ppt?view=zep';
+  navigator.clipboard.writeText(u).then(() => {
+    showPptToast('ZEP 수신 전용 전체화면 URL 복사됨: ' + u);
+  }).catch(() => {
+    prompt('ZEP 수신 전용 URL을 복사하세요:', u);
+  });
+}
+
+let toastTimer = null;
+function showPptToast(msg, warn = false) {
+  let el = document.getElementById('ppt-toast');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'ppt-toast';
+    el.style.cssText = 'position:fixed;top:62px;left:50%;transform:translateX(-50%);z-index:9999;padding:9px 16px;border-radius:8px;font-size:12.5px;font-weight:700;box-shadow:0 8px 24px rgba(0,0,0,0.6);transition:opacity .2s;';
+    document.body.appendChild(el);
+  }
+  el.style.background = warn ? 'rgba(180,83,9,0.95)' : 'rgba(15,23,42,0.95)';
+  el.style.border = warn ? '1px solid #f59e0b' : '1px solid #38bdf8';
+  el.style.color = '#fff';
+  el.textContent = msg;
+  el.style.opacity = '1';
+  el.style.display = 'block';
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { el.style.opacity = '0'; setTimeout(() => { el.style.display = 'none'; }, 200); }, 2800);
+}
+
+// 3장 테스트 슬라이드 데이터셋 (내용 없음)
+const SLIDES = [
+  {
+    num: 1,
+    tag: "TEST PT · 1장",
+    title: "1장",
+    subtitle: "테스트 프레젠테이션 (내용 없음)",
+    note: "1장 테스트 슬라이드입니다.",
+    contentHtml: `
+      <div style="display:flex; flex-direction:column; align-items:center; justify-content:center; height:100%; text-align:center;">
+        <div style="font-size:96px; font-weight:900; color:#38bdf8; margin-bottom:12px; letter-spacing:2px;">1장</div>
+        <div style="font-size:24px; color:#64748b; font-weight:700;">(내용 없음)</div>
+      </div>
+    `
+  },
+  {
+    num: 2,
+    tag: "TEST PT · 2장",
+    title: "2장",
+    subtitle: "테스트 프레젠테이션 (내용 없음)",
+    note: "2장 테스트 슬라이드입니다.",
+    contentHtml: `
+      <div style="display:flex; flex-direction:column; align-items:center; justify-content:center; height:100%; text-align:center;">
+        <div style="font-size:96px; font-weight:900; color:#10b981; margin-bottom:12px; letter-spacing:2px;">2장</div>
+        <div style="font-size:24px; color:#64748b; font-weight:700;">(내용 없음)</div>
+      </div>
+    `
+  },
+  {
+    num: 3,
+    tag: "TEST PT · 3장",
+    title: "3장",
+    subtitle: "테스트 프레젠테이션 (내용 없음)",
+    note: "3장 테스트 슬라이드입니다.",
+    contentHtml: `
+      <div style="display:flex; flex-direction:column; align-items:center; justify-content:center; height:100%; text-align:center;">
+        <div style="font-size:96px; font-weight:900; color:#f59e0b; margin-bottom:12px; letter-spacing:2px;">3장</div>
+        <div style="font-size:24px; color:#64748b; font-weight:700;">(내용 없음)</div>
+      </div>
+    `
+  }
+];
+
+let currentSlide = 1;
+let totalSlides = 3;
+let activeDeckId = 'default';
+let activeDeckName = '🌟 [테스트] 팀6 시연 슬라이드 (3장)';
+let activeDeckType = 'builtin';
+let customSlides = [];
+let isSyncOn = true;
+let isLaserActive = false;
+let myName = localStorage.getItem('figteam_ppt_name') || '';
+let clientId = sessionStorage.getItem('figteam_ppt_cid') || ('c_' + Math.random().toString(36).slice(2, 10));
+sessionStorage.setItem('figteam_ppt_cid', clientId);
+let currentPresenter = '이근규';
+let presenterLock = true;
+let isPresenter = false;
+let lastServerSlide = 1;
+let isZepMode = false;
+let selectedUploadFiles = [];
+let userActionLockUntil = 0; // 사용자 조작 시 서버 폴링에 의한 핑퐁(왔다갔다) 방지 락
+
+// 슬라이드 렌더링 함수 (즉각적 렌더링으로 깜빡임 제거)
+function renderSlide(idx) {
+  if (idx < 1 || idx > totalSlides) return;
+  currentSlide = idx;
+
+  const curNumEl = document.getElementById('cur-slide-num');
+  const totalNumEl = document.getElementById('total-slide-num');
+  if (curNumEl) curNumEl.innerText = idx;
+  if (totalNumEl) totalNumEl.innerText = totalSlides;
+
+  const container = document.getElementById('slide-content');
+  if (!container) return;
+
+  if (activeDeckType === 'custom' && customSlides && customSlides.length > 0) {
+    const slideUrl = customSlides[idx - 1];
+    const noteEl = document.getElementById('speaker-note');
+    if (noteEl) noteEl.innerText = `슬라이드 ${idx} / ${totalSlides} · 자료: ${activeDeckName}`;
+    container.innerHTML = `
+      <div style="width:100%; height:100%; display:flex; align-items:center; justify-content:center; background:#000;">
+        <img src="${slideUrl}" alt="슬라이드 ${idx}" style="max-width:100%; max-height:100%; object-fit:contain; box-shadow:0 0 35px rgba(0,0,0,0.85);" />
+      </div>
+    `;
+  } else {
+    const s = SLIDES[idx - 1] || SLIDES[0];
+    const noteEl = document.getElementById('speaker-note');
+    if (noteEl) noteEl.innerText = s.note || '-';
+    container.innerHTML = `
+      <div class="slide-header">
+        <div class="slide-tag">${s.tag}</div>
+        <div class="slide-title">${s.title.replace(/\n/g, '<br>')}</div>
+      </div>
+      <div class="slide-body">
+        ${s.contentHtml}
+      </div>
+      <div class="slide-footer">
+        <span>FIGTEAM Multi-Cloud DR v3.3 · Team 6</span>
+        <span>Slide ${s.num} / ${SLIDES.length}</span>
+      </div>
+    `;
+  }
+
+  // 썸네일 활성화 상태 동기화
+  document.querySelectorAll('.thumb-item').forEach((el, i) => {
+    el.classList.toggle('active', i + 1 === idx);
+  });
+}
+
+// 썸네일 바 초기화
+function initThumbnails() {
+  const bar = document.getElementById('thumb-bar');
+  if (activeDeckType === 'custom' && customSlides && customSlides.length > 0) {
+    bar.innerHTML = customSlides.map((url, i) =>
+      `<div class="thumb-item ${i + 1 === currentSlide ? 'active' : ''}" onclick="goToSlide(${i + 1}, true)" style="display:inline-flex; align-items:center; gap:6px;">
+        <img src="${url}" style="height:22px; width:38px; object-fit:cover; border-radius:3px; background:#000;">
+        <span>${i + 1}p</span>
+      </div>`
+    ).join('');
+  } else {
+    bar.innerHTML = SLIDES.map(s => 
+      `<div class="thumb-item ${s.num === currentSlide ? 'active' : ''}" onclick="goToSlide(${s.num}, true)">
+        ${s.num}. ${s.tag.split('·')[0].trim()}
+      </div>`
+    ).join('');
+  }
+}
+
+// 슬라이드 이동 액션 (왔다갔다 롤백 현상 원천 차단)
+async function goToSlide(num, userInitiated = false) {
+  if (num < 1 || num > totalSlides) return;
+  if (currentSlide === num && !userInitiated) return;
+
+  // 게스트 수신 모드에서는 사용자 직접 조작 차단 (오직 원격 수신만 반영)
+  if (isGuestCastMode && userInitiated) return;
+
+  if (userInitiated) {
+    // 진행자 잠금이 켜져 있고 내가 진행자가 아니면 안내 후 진행자 선택 유도
+    if (presenterLock && (!myName || myName !== currentPresenter)) {
+      showPptToast(`현재 진행자는 [${currentPresenter}] 입니다. 슬라이드를 넘기려면 [🎤 진행자 선택]을 눌러주세요.`, true);
+      openPresenterModal();
+      return;
+    }
+    // 사용자가 직접 넘기면 1.5초 동안 이전 서버 폴링 응답에 의한 역방향 롤백을 철저히 차단
+    userActionLockUntil = Date.now() + 1500;
+  }
+
+  renderSlide(num);
+
+  if (userInitiated) {
+    try {
+      const r = await fetch('/api/ppt/action', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'goto', slide: num, actor: myName || '발표자' })
+      });
+      if (r.status === 403) {
+        const d = await r.json();
+        showPptToast(d.message || '진행자 선택 후 슬라이드를 넘길 수 있습니다.', true);
+        if (d.current_slide) renderSlide(d.current_slide);
+      }
+    } catch (e) {}
+  }
+}
+
+async function togglePresenterLock() {
+  try {
+    const r = await fetch('/api/ppt/action', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'toggle_lock', locked: !presenterLock, actor: myName || '발표자' })
+    });
+    const d = await r.json();
+    if (d.status === 'ok') {
+      presenterLock = !!d.presenter_lock;
+      updatePresenterUi();
+      showPptToast(presenterLock ? '🔒 진행자 전용 제어 모드 활성화' : '🔓 모든 접속자 슬라이드 제어 허용');
+    }
+  } catch (e) {}
+}
+
+function updatePresenterUi() {
+  const pBadge = document.getElementById('presenter-badge');
+  const lockBtn = document.getElementById('btn-lock-toggle');
+  isPresenter = Boolean(myName && myName === currentPresenter);
+  if (pBadge) {
+    pBadge.innerText = isPresenter ? ('🎤 진행자: ' + currentPresenter + ' (내 제어중)') : ('🎤 진행자: ' + (currentPresenter || '미지정'));
+    pBadge.style.borderColor = isPresenter ? '#10b981' : '#334155';
+    pBadge.style.color = isPresenter ? '#34d399' : '#f59e0b';
+  }
+  if (lockBtn) {
+    lockBtn.innerText = presenterLock ? '🔒 진행자만' : '🔓 모두제어';
+    lockBtn.style.borderColor = presenterLock ? '#334155' : '#f59e0b';
+    lockBtn.style.color = presenterLock ? '#cbd5e1' : '#fcd34d';
+  }
+}
+
+function nextSlide() {
+  if (isGuestCastMode) return;
+  if (currentSlide < totalSlides) {
+    goToSlide(currentSlide + 1, true);
+  }
+}
+
+function prevSlide() {
+  if (isGuestCastMode) return;
+  if (currentSlide > 1) {
+    goToSlide(currentSlide - 1, true);
+  }
+}
+
+// ZEP 화면 공유 모드 토글 (상하단 바 숨김)
+function toggleZepMode() {
+  isZepMode = !isZepMode;
+  document.body.classList.toggle('zep-clean-mode', isZepMode);
+}
+
+// 발표자 변경 모달 제어
+function openPresenterModal() {
+  document.getElementById('presenter-modal').style.display = 'flex';
+}
+function closePresenterModal() {
+  document.getElementById('presenter-modal').style.display = 'none';
+}
+
+async function setPresenterName(name) {
+  myName = name;
+  localStorage.setItem('figteam_ppt_name', name);
+  closePresenterModal();
+
+  try {
+    const res = await fetch('/api/ppt/action', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'take_presenter', name: name })
+    });
+    const d = await res.json();
+    if (d.status === 'ok') {
+      currentPresenter = name;
+      updatePresenterUi();
+      showPptToast('🎤 [' + name + '] 님이 진행자로 전환되었습니다. 이제 슬라이드를 넘길 수 있습니다.');
+    }
+  } catch (e) {}
+}
+
+function submitCustomPresenter() {
+  const val = document.getElementById('custom-name-input').value.trim();
+  if (val) {
+    setPresenterName(val);
+  } else {
+    closePresenterModal();
+  }
+}
+
+// ---------------- 덱 선택 및 라이브러리 모달 ----------------
+async function openDeckModal() {
+  document.getElementById('deck-modal').style.display = 'flex';
+  const container = document.getElementById('deck-list-container');
+  container.innerHTML = '<div style="color:#94a3b8; font-size:13px; padding:20px; text-align:center;">자료 목록을 불러오는 중...</div>';
+  try {
+    const res = await fetch('/api/ppt/decks');
+    if (!res.ok) throw new Error('목록 조회 실패');
+    const decks = await res.json();
+    renderDeckList(decks);
+  } catch (e) {
+    container.innerHTML = `<div style="color:#ef4444; font-size:13px; padding:20px; text-align:center;">오류: ${e.message}</div>`;
+  }
+}
+
+function closeDeckModal() {
+  document.getElementById('deck-modal').style.display = 'none';
+}
+
+function renderDeckList(decks) {
+  const container = document.getElementById('deck-list-container');
+  if (!decks || decks.length === 0) {
+    container.innerHTML = '<div style="color:#94a3b8; font-size:13px; padding:20px; text-align:center;">등록된 프레젠테이션이 없습니다.</div>';
+    return;
+  }
+
+  container.innerHTML = decks.map(d => {
+    const isCurrent = (d.id === activeDeckId);
+    return `
+      <div class="deck-item ${isCurrent ? 'active-deck' : ''}">
+        <div>
+          <div style="font-size:13.5px; font-weight:800; color:${isCurrent ? '#38bdf8' : '#f1f5f9'}; margin-bottom:4px;">
+            ${d.name}
+          </div>
+          <div style="font-size:11.5px; color:#94a3b8;">
+            <span style="background:#334155; color:#e2e8f0; padding:2px 6px; border-radius:4px; font-weight:bold;">${d.slides_count}장</span>
+            · 등록: ${d.created_at || '-'}
+            ${d.type === 'builtin' ? '· <span style="color:#10b981;">내장 템플릿</span>' : '· <span style="color:#f59e0b;">사용자 업로드</span>'}
+          </div>
+        </div>
+        <div style="display:flex; align-items:center; gap:6px;">
+          ${isCurrent 
+            ? '<span style="font-size:12px; font-weight:bold; color:#10b981; padding:6px 12px; background:rgba(16,185,129,0.15); border-radius:6px;">🟢 현재 발표 중</span>'
+            : `<button class="nav-btn primary" onclick="selectDeck('${d.id}')" style="font-size:12px; padding:6px 12px;">선택하여 발표 ▶</button>`
+          }
+          ${d.type !== 'builtin'
+            ? `<button class="nav-btn" onclick="deleteDeck('${d.id}', '${String(d.name || '').replace(/'/g, '')}')" style="font-size:11.5px; padding:6px 9px; background:#3f1d2e; border-color:#be123c; color:#fda4af;" title="이 업로드 자료 삭제">🗑</button>`
+            : ''
+          }
+        </div>
+      </div>
+    `;
+  }).join('');
+}
+
+async function deleteDeck(deckId, name) {
+  if (!confirm(`'${name}' 자료를 삭제할까요?`)) return;
+  try {
+    const res = await fetch('/api/ppt/decks/delete', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ deck_id: deckId })
+    });
+    const d = await res.json();
+    if (d.status === 'ok') {
+      await openDeckModal();
+      await pollPptState();
+    } else {
+      alert('삭제 실패: ' + (d.message || '오류'));
+    }
+  } catch (e) {
+    alert('삭제 통신 오류: ' + e.message);
+  }
+}
+
+async function selectDeck(deckId) {
+  try {
+    const res = await fetch('/api/ppt/decks/select', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ deck_id: deckId, actor: myName || '발표자' })
+    });
+    const d = await res.json();
+    if (d.status === 'ok') {
+      closeDeckModal();
+      await pollPptState();
+    } else {
+      alert('자료 선택 실패: ' + (d.message || '알 수 없는 오류'));
+    }
+  } catch (e) {
+    alert('자료 선택 통신 오류: ' + e.message);
+  }
+}
+
+// ---------------- 자료 업로드 모달 및 드롭존 ----------------
+function openUploadModal() {
+  document.getElementById('upload-modal').style.display = 'flex';
+  selectedUploadFiles = [];
+  document.getElementById('selected-file-info').style.display = 'none';
+  document.getElementById('file-input').value = '';
+  document.getElementById('upload-title-input').value = '';
+  const statusEl = document.getElementById('upload-status');
+  statusEl.style.display = 'none';
+  statusEl.innerHTML = '';
+}
+
+function closeUploadModal() {
+  document.getElementById('upload-modal').style.display = 'none';
+}
+
+function handleFileSelect(files) {
+  if (!files || files.length === 0) return;
+  selectedUploadFiles = Array.from(files);
+  const infoEl = document.getElementById('selected-file-info');
+  if (selectedUploadFiles.length === 1) {
+    const f = selectedUploadFiles[0];
+    infoEl.innerText = `선택된 파일: ${f.name} (${(f.size / 1024 / 1024).toFixed(2)} MB)`;
+    const titleInput = document.getElementById('upload-title-input');
+    if (!titleInput.value) {
+      titleInput.value = f.name.replace(/\.[^/.]+$/, "");
+    }
+  } else {
+    infoEl.innerText = `선택된 파일: 총 ${selectedUploadFiles.length}개 파일`;
+  }
+  infoEl.style.display = 'block';
+}
+
+// 드래그 앤 드롭 바인딩
+const dropZone = document.getElementById('drop-zone');
+['dragenter', 'dragover'].forEach(eventName => {
+  dropZone.addEventListener(eventName, (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    dropZone.classList.add('dragover');
+  });
+});
+['dragleave', 'drop'].forEach(eventName => {
+  dropZone.addEventListener(eventName, (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    dropZone.classList.remove('dragover');
+  });
+});
+dropZone.addEventListener('drop', (e) => {
+  const dt = e.dataTransfer;
+  if (dt && dt.files && dt.files.length > 0) {
+    handleFileSelect(dt.files);
+  }
+});
+
+async function submitUpload() {
+  if (!selectedUploadFiles || selectedUploadFiles.length === 0) {
+    alert('업로드할 파일을 먼저 선택해주세요 (PDF, ZIP 또는 이미지 파일).');
+    return;
+  }
+
+  const btn = document.getElementById('upload-btn');
+  const statusEl = document.getElementById('upload-status');
+  const title = document.getElementById('upload-title-input').value.trim();
+
+  btn.disabled = true;
+  btn.innerText = '⏳ 업로드 및 변환 중...';
+  statusEl.style.display = 'block';
+  statusEl.style.background = 'rgba(14,165,233,0.15)';
+  statusEl.style.color = '#38bdf8';
+  statusEl.innerHTML = '⚡ 서버로 파일을 전송하고 pdftoppm 초고화질 슬라이드로 자동 변환 중입니다... (잠시만 기다려주세요)';
+
+  try {
+    const fd = new FormData();
+    fd.append('title', title);
+    fd.append('actor', myName || '발표자');
+    selectedUploadFiles.forEach(f => {
+      fd.append('file', f, f.name);
+    });
+
+    const res = await fetch('/api/ppt/upload', {
+      method: 'POST',
+      body: fd
+    });
+    const d = await res.json();
+    if (d.status === 'ok') {
+      statusEl.style.background = 'rgba(16,185,129,0.15)';
+      statusEl.style.color = '#34d399';
+      statusEl.innerHTML = `✅ 변환 완료! 총 ${d.total_slides}장 슬라이드가 즉시 활성화되었습니다.`;
+      setTimeout(async () => {
+        closeUploadModal();
+        btn.disabled = false;
+        btn.innerText = '⚡ 고화질 변환 및 발표 시작';
+        await pollPptState();
+      }, 700);
+    } else {
+      throw new Error(d.message || '업로드 처리 실패');
+    }
+  } catch (e) {
+    btn.disabled = false;
+    btn.innerText = '⚡ 고화질 변환 및 발표 시작';
+    statusEl.style.background = 'rgba(239,68,68,0.15)';
+    statusEl.style.color = '#f87171';
+    statusEl.innerHTML = `❌ 오류 발생: ${e.message}`;
+  }
+}
+
+// 동기화 모드 토글
+function toggleSyncMode() {
+  isSyncOn = !isSyncOn;
+  const btn = document.getElementById('sync-mode-btn');
+  if (isSyncOn) {
+    btn.className = "sync-badge sync-on";
+    btn.innerText = "동기화: 전체 연동 🟢";
+    goToSlide(lastServerSlide, false);
+  } else {
+    btn.className = "sync-badge sync-off";
+    btn.innerText = "동기화: 개별 탐색 🔴";
+  }
+}
+
+// 레이저 포인터 토글
+function toggleLaser() {
+  isLaserActive = !isLaserActive;
+  const btn = document.getElementById('laser-btn');
+  btn.classList.toggle('active', isLaserActive);
+  const dot = document.getElementById('laser-dot');
+  if (!isLaserActive) {
+    dot.style.display = 'none';
+    sendLaserPos(-1, -1, false);
+  }
+}
+
+// 레이저 포인터 마우스 이벤트 등록
+const slideFrame = document.getElementById('slide-frame');
+slideFrame.addEventListener('mousemove', (e) => {
+  if (!isLaserActive) return;
+  const rect = slideFrame.getBoundingClientRect();
+  const x = ((e.clientX - rect.left) / rect.width) * 100;
+  const y = ((e.clientY - rect.top) / rect.height) * 100;
+
+  const dot = document.getElementById('laser-dot');
+  dot.style.display = 'block';
+  dot.style.left = x + '%';
+  dot.style.top = y + '%';
+  document.getElementById('laser-tag').innerText = myName;
+
+  sendLaserPos(x, y, true);
+});
+
+slideFrame.addEventListener('mouseleave', () => {
+  if (isLaserActive) {
+    document.getElementById('laser-dot').style.display = 'none';
+    sendLaserPos(-1, -1, false);
+  }
+});
+
+let laserThrottle = 0;
+function sendLaserPos(x, y, active) {
+  const now = Date.now();
+  if (now - laserThrottle < 50) return;
+  laserThrottle = now;
+
+  fetch('/api/ppt/action', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ action: 'laser', laser: { x: x, y: y, active: active, sender: myName } })
+  }).catch(() => {});
+}
+
+// 전체화면 토글
+function toggleFullscreen() {
+  if (!document.fullscreenElement) {
+    document.documentElement.requestFullscreen().catch(() => {});
+  } else {
+    document.exitFullscreen().catch(() => {});
+  }
+}
+
+// 키보드 단축키 지원 (발표자/진행자 최적화)
+window.addEventListener('keydown', (e) => {
+  if (e.target.tagName === 'INPUT') return;
+  if (e.key === 'ArrowRight' || e.key === 'PageDown' || e.key === ' ') {
+    nextSlide();
+  } else if (e.key === 'ArrowLeft' || e.key === 'PageUp') {
+    prevSlide();
+  } else if (e.key === 'h' || e.key === 'H') {
+    toggleZepMode();
+  } else if (e.key === 'f' || e.key === 'F') {
+    toggleFullscreen();
+  } else if (e.key === 'l' || e.key === 'L') {
+    toggleLaser();
+  } else if (e.key === 'Escape') {
+    if (isZepMode) toggleZepMode();
+  }
+});
+
+// 실시간 서버 상태 폴링 (Live Sync & Keep-Alive)
+async function pollPptState() {
+  try {
+    const res = await fetch('/api/ppt/state?cid=' + encodeURIComponent(clientId) + '&name=' + encodeURIComponent(myName || (isGuestCastMode ? 'ZEP수신창' : '참가자')));
+    if (!res.ok) return;
+    const d = await res.json();
+
+    // 1. 진행자 · 잠금 · 접속자 표시
+    currentPresenter = d.presenter || '미지정';
+    presenterLock = d.presenter_lock !== false;
+    updatePresenterUi();
+    const pcEl = document.getElementById('part-count-badge');
+    if (pcEl && d.participants_count) pcEl.innerText = '👥 ' + d.participants_count + '명';
+
+    // 2. 덱(프레젠테이션) 변경 감지 시 즉시 전체 교체
+    if (d.active_deck_id && d.active_deck_id !== activeDeckId) {
+      activeDeckId = d.active_deck_id;
+      activeDeckName = d.active_deck_name || '프레젠테이션';
+      activeDeckType = d.active_deck_type || 'custom';
+      customSlides = d.slides || [];
+      totalSlides = d.total_slides || (activeDeckType === 'custom' ? customSlides.length : SLIDES.length);
+
+      const deckLabel = document.getElementById('current-deck-label');
+      if (deckLabel) deckLabel.innerText = '자료: ' + (activeDeckName.length > 18 ? activeDeckName.substring(0, 18) + '...' : activeDeckName);
+
+      initThumbnails();
+      renderSlide(d.current_slide || 1);
+    }
+
+    // 3. 동기화 모드일 때 슬라이드 동기 이동 (사용자 조작 중 구버전 서버 상태 역방향 롤백 방지)
+    lastServerSlide = d.current_slide || 1;
+    const now = Date.now();
+    if (isSyncOn && d.current_slide !== currentSlide) {
+      if (now > userActionLockUntil || isGuestCastMode) {
+        renderSlide(d.current_slide);
+      }
+    }
+
+    // 4. 레이저 포인터 수신 렌더링
+    if (!isLaserActive && d.laser && d.laser.active) {
+      const dot = document.getElementById('laser-dot');
+      dot.style.display = 'block';
+      dot.style.left = d.laser.x + '%';
+      dot.style.top = d.laser.y + '%';
+      document.getElementById('laser-tag').innerText = d.laser.sender || '발표자';
+    } else if (!isLaserActive) {
+      document.getElementById('laser-dot').style.display = 'none';
+    }
+  } catch (e) {}
+}
+
+// 초기화
+initThumbnails();
+renderSlide(1);
+setInterval(pollPptState, 250); // 250ms 고속 폴링으로 즉각 live 반응
+pollPptState();
+</script>
+</body>
+</html>

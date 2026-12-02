@@ -3461,6 +3461,7 @@ LANDING_HTML = """<!DOCTYPE html>
       <a class="nav-btn" id="btn-tab-network" href="/network/" style="text-decoration:none;" title="하이브리드 네트워크 연결구성도">연결구성도</a>
       <!--CONSOLES:BEGIN--><button type="button" class="nav-btn" id="btn-tab-console" onclick="switchView('console')">콘솔</button><!--CONSOLES:END-->
       <a class="nav-btn" id="btn-tab-hub" href="/api/ai/hub" onclick="try{const p=JSON.parse(localStorage.getItem('fig.access.profile_v1')||'{}');const u=p.member||localStorage.getItem('fig.term.user')||'';const ak=p.access_key||'';let q=[];if(u)q.push('member='+encodeURIComponent(u));if(ak)q.push('access_key='+encodeURIComponent(ak));if(q.length)this.href='/api/ai/hub?'+q.join('&');}catch(e){}" style="text-decoration:none;" title="협업 허브">협업 허브</a>
+      <a class="nav-btn" id="btn-tab-ppt" href="/ppt" style="text-decoration:none;" title="ZEP 라이브 PPT 발표실">라이브 PPT</a>
       <div class="g-user-badge" id="portal-user-badge" style="display:none;">
         <span class="g-user-dot"></span>
         <span class="g-user-name" id="portal-user-name"></span>
@@ -3495,6 +3496,7 @@ LANDING_HTML = """<!DOCTYPE html>
         <button type="button" class="login-guest-btn" id="btn-doc-guest" onclick="figEnterDocGuest()">문서 게스트로 접속 (비밀번호 불필요)</button>
         <div class="login-guest-links">
           <a class="login-guest-link" href="/network/">연결구성도</a>
+          <a class="login-guest-link" href="/ppt">라이브 PPT</a>
           <a class="login-guest-link" href="/manual/">통합 매뉴얼</a>
           <a class="login-guest-link" href="/workflow/">협업 워크플로우</a>
         </div>
