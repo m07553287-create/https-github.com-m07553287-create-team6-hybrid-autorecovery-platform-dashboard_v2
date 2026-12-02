@@ -64,7 +64,16 @@ MIME_MAP = {
 
 os.makedirs(DECKS_DIR, exist_ok=True)
 ppt_lock = threading.Lock()
+state_cond = threading.Condition(ppt_lock)
+state_event_seq = 0
 git_publish_lock = threading.Lock()
+
+
+def notify_state_change_locked():
+    """ppt_lock 보유 상태에서 호출 — 모든 SSE 수신자(ZEP/시청자)에게 즉시(<30ms) 푸시 알림."""
+    global state_event_seq
+    state_event_seq += 1
+    state_cond.notify_all()
 
 
 def git_cdn_enabled() -> bool:
@@ -1052,7 +1061,64 @@ class PptHandler(BaseHTTPRequestHandler):
                 "pdf": bool(find_pdftoppm()),
                 "video_overlay": True,
                 "git_cdn": git_cdn_enabled(),
+                "sse": True,
             })
+            return
+
+        if path == "/api/ppt/events":
+            # 실시간 Server-Sent Events (슬라이드 이동·영상 재생/정지/싱크·강제다운로드를 20~40ms 내 전 접속자에게 푸시)
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+            self.send_header("Cache-Control", "no-cache, no-store")
+            self.send_header("Connection", "keep-alive")
+            self.send_header("X-Accel-Buffering", "no")
+            self.end_headers()
+            try:
+                with ppt_lock:
+                    last_seq = state_event_seq
+                    init_payload = {
+                        "seq": last_seq,
+                        "server_now": time.time(),
+                        "active_deck_id": ppt_state["active_deck_id"],
+                        "deck_version": ppt_state.get("deck_version", 1),
+                        "current_slide": ppt_state["current_slide"],
+                        "presenter": ppt_state["presenter"],
+                        "presenter_lock": ppt_state.get("presenter_lock", True),
+                        "media_state": ppt_state.get("media_state"),
+                        "preload_cmd_id": ppt_state.get("preload_cmd_id", 0),
+                        "preload_cmd_by": ppt_state.get("preload_cmd_by", ""),
+                    }
+                self.wfile.write(f"event: sync\ndata: {json.dumps(init_payload, ensure_ascii=False)}\n\n".encode("utf-8"))
+                self.wfile.flush()
+
+                while True:
+                    with state_cond:
+                        if state_event_seq == last_seq:
+                            state_cond.wait(timeout=15.0)
+                        cur_seq = state_event_seq
+                        if cur_seq != last_seq:
+                            last_seq = cur_seq
+                            payload = {
+                                "seq": cur_seq,
+                                "server_now": time.time(),
+                                "active_deck_id": ppt_state["active_deck_id"],
+                                "deck_version": ppt_state.get("deck_version", 1),
+                                "current_slide": ppt_state["current_slide"],
+                                "presenter": ppt_state["presenter"],
+                                "presenter_lock": ppt_state.get("presenter_lock", True),
+                                "media_state": ppt_state.get("media_state"),
+                                "preload_cmd_id": ppt_state.get("preload_cmd_id", 0),
+                                "preload_cmd_by": ppt_state.get("preload_cmd_by", ""),
+                            }
+                        else:
+                            payload = None
+                    if payload is not None:
+                        self.wfile.write(f"event: sync\ndata: {json.dumps(payload, ensure_ascii=False)}\n\n".encode("utf-8"))
+                    else:
+                        self.wfile.write(b": ping\n\n")
+                    self.wfile.flush()
+            except (BrokenPipeError, ConnectionResetError, OSError):
+                pass
             return
 
         if path == "/api/ppt/state":
@@ -1074,6 +1140,7 @@ class PptHandler(BaseHTTPRequestHandler):
             except Exception:
                 vpct = 0
             vstatus = (qs.get("vstatus", ["idle"])[0] or "idle")[:16]
+            audio_ok = (qs.get("audio", ["0"])[0] == "1")
             now_t = time.time()
             with ppt_lock:
                 mp4_total = sum(1 for m in ppt_state.get("media", []) if m.get("kind") == "video")
@@ -1087,6 +1154,7 @@ class PptHandler(BaseHTTPRequestHandler):
                     "vtotal": vtotal,
                     "vpct": vpct if vtotal > 0 else 100,
                     "vstatus": vstatus if vtotal > 0 else "ready",
+                    "audio_ok": audio_ok,
                     "last_seen": now_t,
                 }
                 stale = [k for k, v in ppt_state["participants"].items() if now_t - v.get("last_seen", 0) > 25]
@@ -1108,6 +1176,8 @@ class PptHandler(BaseHTTPRequestHandler):
                 ready_all = sum(1 for p in plist if _is_ready(p))
                 zep_ready_cnt = sum(1 for p in zep_list if _is_ready(p))
                 viewer_ready_cnt = sum(1 for p in viewer_list if _is_ready(p))
+                zep_audio_cnt = sum(1 for p in zep_list if p.get("audio_ok"))
+                viewer_audio_cnt = sum(1 for p in viewer_list if p.get("audio_ok"))
 
                 readiness_summary = {
                     "mp4_total": mp4_total,
@@ -1115,11 +1185,13 @@ class PptHandler(BaseHTTPRequestHandler):
                     "ready_clients": ready_all,
                     "zep_count": len(zep_list),
                     "zep_ready_count": zep_ready_cnt,
+                    "zep_audio_count": zep_audio_cnt,
                     "zep_vready": min((p["vready"] for p in zep_list), default=0),
                     "zep_vtotal": mp4_total,
                     "zep_pct": min((p["vpct"] for p in zep_list), default=0),
                     "viewers_count": len(viewer_list),
                     "viewers_ready_count": viewer_ready_cnt,
+                    "viewers_audio_count": viewer_audio_cnt,
                     "viewers_vready": min((p["vready"] for p in viewer_list), default=0),
                     "viewers_pct": min((p["vpct"] for p in viewer_list), default=0),
                     "participants": [
@@ -1131,6 +1203,7 @@ class PptHandler(BaseHTTPRequestHandler):
                             "vtotal": p["vtotal"],
                             "vpct": p["vpct"],
                             "vstatus": p["vstatus"],
+                            "audio_ok": bool(p.get("audio_ok")),
                         }
                         for p in plist
                     ],
@@ -1184,6 +1257,7 @@ class PptHandler(BaseHTTPRequestHandler):
                         if actor:
                             ppt_state["updated_by"] = actor
                         save_state_locked()
+                        notify_state_change_locked()
                     elif act == "media_sync":
                         if ppt_state.get("presenter_lock") and actor and actor != ppt_state.get("presenter"):
                             self.send_json({
@@ -1194,36 +1268,45 @@ class PptHandler(BaseHTTPRequestHandler):
                             return
                         now_t = time.time()
                         prev_seq = int((ppt_state.get("media_state") or {}).get("seq") or 0)
+                        lead_ms = max(0, min(1500, int(data.get("lead_ms") or 0)))
+                        playing_flag = bool(data.get("playing", False))
+                        start_at = (now_t + lead_ms / 1000.0) if (playing_flag and lead_ms > 0) else now_t
                         ppt_state["media_state"] = {
                             "slide": int(data.get("slide") or ppt_state["current_slide"]),
                             "media_id": str(data.get("media_id") or "")[:64],
-                            "playing": bool(data.get("playing", False)),
+                            "playing": playing_flag,
                             "time": max(0.0, float(data.get("time") or 0.0)),
                             "updated_at": now_t,
+                            "start_at": start_at,
                             "actor": actor or ppt_state.get("presenter", ""),
                             "sender_cid": str(data.get("cid") or "")[:48],
                             "seq": prev_seq + 1,
                         }
                         ppt_state["last_updated"] = now_t
+                        notify_state_change_locked()
                     elif act == "force_preload":
                         ppt_state["preload_cmd_id"] = int(ppt_state.get("preload_cmd_id") or 0) + 1
                         ppt_state["preload_cmd_at"] = time.time()
                         ppt_state["preload_cmd_by"] = actor or ppt_state.get("presenter", "진행자")
+                        notify_state_change_locked()
                     elif act == "take_presenter":
                         req_name = str(data.get("name") or actor or "발표자").strip()[:24]
                         ppt_state["presenter"] = req_name
                         ppt_state["updated_by"] = req_name
                         ppt_state["last_updated"] = time.time()
                         save_state_locked()
+                        notify_state_change_locked()
                     elif act == "toggle_lock":
                         ppt_state["presenter_lock"] = bool(data.get("locked", not ppt_state.get("presenter_lock", True)))
                         ppt_state["last_updated"] = time.time()
                         save_state_locked()
+                        notify_state_change_locked()
                     elif act == "laser":
                         laser = data.get("laser") or {"x": -1, "y": -1, "active": False, "sender": ""}
                         ppt_state["laser"] = laser
                 self.send_json({
                     "status": "ok",
+                    "server_now": time.time(),
                     "current_slide": ppt_state["current_slide"],
                     "presenter": ppt_state["presenter"],
                     "presenter_lock": ppt_state.get("presenter_lock", True),
@@ -1259,6 +1342,7 @@ class PptHandler(BaseHTTPRequestHandler):
                         ppt_state["last_updated"] = time.time()
                         ppt_state["updated_by"] = actor
                         save_state_locked()
+                        notify_state_change_locked()
                     else:
                         if not re.fullmatch(r"[A-Za-z0-9_-]{4,64}", target_did):
                             self.send_json({"status": "error", "message": "유효하지 않은 덱 ID입니다."}, status=400)
@@ -1284,6 +1368,7 @@ class PptHandler(BaseHTTPRequestHandler):
                         ppt_state["last_updated"] = time.time()
                         ppt_state["updated_by"] = actor
                         save_state_locked()
+                        notify_state_change_locked()
                 self.send_json({
                     "status": "ok",
                     "active_deck_id": ppt_state["active_deck_id"],
@@ -1555,7 +1640,12 @@ class PptHandler(BaseHTTPRequestHandler):
         self.send_json({"status": "error", "message": "Not found"}, status=404)
 
 
+class LivePptHTTPServer(ThreadingHTTPServer):
+    daemon_threads = True
+    allow_reuse_address = True
+
+
 if __name__ == "__main__":
-    server = ThreadingHTTPServer((HOST, PORT), PptHandler)
-    print(f"[figteam-ppt] listening on http://{HOST}:{PORT} (pptx={bool(find_soffice())}, pdf={bool(find_pdftoppm())})")
+    server = LivePptHTTPServer((HOST, PORT), PptHandler)
+    print(f"[figteam-ppt] listening on http://{HOST}:{PORT} (pptx={bool(find_soffice())}, pdf={bool(find_pdftoppm())}, sse=True)")
     server.serve_forever()
