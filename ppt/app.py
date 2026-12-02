@@ -18,6 +18,7 @@ import zipfile
 import threading
 import subprocess
 import urllib.parse
+import urllib.request
 import xml.etree.ElementTree as ET
 from datetime import datetime
 from email.parser import BytesParser
@@ -32,6 +33,10 @@ UPLOAD_DIR = os.environ.get("PPT_UPLOAD_DIR", "/opt/figteam-portal/uploads")
 DECKS_DIR = os.path.join(UPLOAD_DIR, "decks")
 STATE_FILE = os.path.join(UPLOAD_DIR, "ppt_state.json")
 MAX_UPLOAD_BYTES = 200 * 1024 * 1024  # 200MB (Cloudflare 프록시 경유 시 100MB 권장)
+GIT_REPO_DIR = os.environ.get("PPT_GIT_REPO_DIR", "/opt/figteam-ppt-repo")
+GIT_SSH_KEY = os.environ.get("PPT_GIT_SSH_KEY", "/home/user/.ssh/figteam_ppt_deploy_ed25519")
+CDN_PUBLIC_ORIGIN = os.environ.get("PPT_CDN_ORIGIN", "https://figteam.ktci5.kr")
+CDN_MAX_FILE_BYTES = 95 * 1024 * 1024  # GitHub 100MB 단일 파일 한도 여유
 
 VIDEO_EXTS = (".mp4", ".m4v", ".mov", ".webm", ".ogv", ".avi", ".wmv", ".mkv")
 AUDIO_EXTS = (".mp3", ".wav", ".m4a", ".ogg")
@@ -59,6 +64,204 @@ MIME_MAP = {
 
 os.makedirs(DECKS_DIR, exist_ok=True)
 ppt_lock = threading.Lock()
+git_publish_lock = threading.Lock()
+
+
+def git_cdn_enabled() -> bool:
+    return os.path.isdir(os.path.join(GIT_REPO_DIR, ".git")) and os.path.isfile(GIT_SSH_KEY)
+
+
+def _git_env() -> dict:
+    env = os.environ.copy()
+    env["GIT_SSH_COMMAND"] = f"ssh -i {GIT_SSH_KEY} -o StrictHostKeyChecking=accept-new -o BatchMode=yes"
+    return env
+
+
+def _set_deck_cdn_status(deck_id: str, status: str, error: str = "", published: bool = None):
+    mpath = os.path.join(DECKS_DIR, deck_id, "manifest.json")
+    if os.path.isfile(mpath):
+        try:
+            meta = json.loads(open(mpath, encoding="utf-8").read())
+            meta["cdn_status"] = status
+            if error:
+                meta["cdn_error"] = error[:200]
+            elif "cdn_error" in meta:
+                meta["cdn_error"] = ""
+            if published is not None:
+                meta["cdn_published"] = published
+            with open(mpath, "w", encoding="utf-8") as mf:
+                json.dump(meta, mf, ensure_ascii=False, indent=2)
+        except Exception:
+            pass
+    with ppt_lock:
+        if ppt_state.get("active_deck_id") == deck_id:
+            ppt_state["cdn_status"] = status
+            if error:
+                ppt_state["cdn_error"] = error[:200]
+            else:
+                ppt_state["cdn_error"] = ""
+            if published is not None:
+                ppt_state["cdn_published"] = published
+
+
+def _probe_cdn_url(url: str) -> bool:
+    try:
+        req = urllib.request.Request(url, method="HEAD", headers={"User-Agent": "Mozilla/5.0 FIGTEAM-PPT-CDN-Check"})
+        with urllib.request.urlopen(req, timeout=8) as resp:
+            return resp.status == 200
+    except Exception:
+        return False
+
+
+def publish_deck_to_git_async(deck_id: str):
+    """덱의 슬라이드 이미지·동영상만 GitHub Pages(_v2/public/ppt-decks/<id>)에 자동 푸시하고,
+    CDN 200 OK 확인 시 manifest·라이브 상태를 글로벌 CDN URL로 자동 승격한다(s1 폴백 보존)."""
+    if not git_cdn_enabled():
+        return
+
+    def _worker():
+        _set_deck_cdn_status(deck_id, "pushing", "")
+        dpath = os.path.join(DECKS_DIR, deck_id)
+        mpath = os.path.join(dpath, "manifest.json")
+        if not os.path.isfile(mpath):
+            _set_deck_cdn_status(deck_id, "error", "manifest 없음")
+            return
+        try:
+            env = _git_env()
+            target_dir = os.path.join(GIT_REPO_DIR, "public", "ppt-decks", deck_id)
+            copied_slides = []
+            copied_media = set()
+
+            with git_publish_lock:
+                subprocess.run(["git", "fetch", "origin", "main", "--depth", "1"], cwd=GIT_REPO_DIR, env=env, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=60)
+                subprocess.run(["git", "reset", "--hard", "origin/main"], cwd=GIT_REPO_DIR, env=env, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=30)
+
+                shutil.rmtree(target_dir, ignore_errors=True)
+                os.makedirs(target_dir, exist_ok=True)
+
+                for fn in sorted(os.listdir(dpath)):
+                    if fn.startswith("slide-") and os.path.splitext(fn)[1].lower() in IMAGE_EXTS:
+                        src_f = os.path.join(dpath, fn)
+                        if os.path.getsize(src_f) <= CDN_MAX_FILE_BYTES:
+                            shutil.copy2(src_f, os.path.join(target_dir, fn))
+                            copied_slides.append(fn)
+
+                media_src_dir = os.path.join(dpath, "media")
+                if os.path.isdir(media_src_dir):
+                    media_dst_dir = os.path.join(target_dir, "media")
+                    os.makedirs(media_dst_dir, exist_ok=True)
+                    for mfn in sorted(os.listdir(media_src_dir)):
+                        msrc = os.path.join(media_src_dir, mfn)
+                        if os.path.isfile(msrc) and os.path.getsize(msrc) <= CDN_MAX_FILE_BYTES:
+                            shutil.copy2(msrc, os.path.join(media_dst_dir, mfn))
+                            copied_media.add(mfn)
+
+                if not copied_slides:
+                    raise RuntimeError("CDN 발행 대상 슬라이드 이미지가 없습니다.")
+
+                subprocess.run(["git", "add", f"public/ppt-decks/{deck_id}"], cwd=GIT_REPO_DIR, env=env, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=60)
+                diff_chk = subprocess.run(["git", "diff", "--cached", "--quiet"], cwd=GIT_REPO_DIR, env=env)
+                if diff_chk.returncode != 0:
+                    subprocess.run(
+                        ["git", "commit", "-m", f"chore(ppt-cdn): publish deck {deck_id} ({len(copied_slides)} slides, {len(copied_media)} media)"],
+                        cwd=GIT_REPO_DIR, env=env, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=60
+                    )
+                    subprocess.run(["git", "push", "origin", "main"], cwd=GIT_REPO_DIR, env=env, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=180)
+
+            _set_deck_cdn_status(deck_id, "deploying", "")
+
+            # GitHub Pages 배포 완료 확인 (최대 180초, 5초 간격)
+            probe_file = copied_slides[0]
+            probe_url = f"{CDN_PUBLIC_ORIGIN}/ppt-decks/{deck_id}/{probe_file}"
+            live_ok = False
+            for _ in range(36):
+                if _probe_cdn_url(probe_url):
+                    live_ok = True
+                    break
+                time.sleep(5)
+
+            if not live_ok:
+                _set_deck_cdn_status(deck_id, "error", "GitHub Pages CDN 전파 대기 시간 초과 (s1 로컬 서빙 유지)")
+                return
+
+            # manifest.json 및 활성 상태의 URL을 GitHub Pages CDN으로 승격 (s1 폴백 URL 보존)
+            meta = json.loads(open(mpath, encoding="utf-8").read())
+            ver = int(meta.get("version") or int(time.time()))
+            cdn_slides = []
+            for s_url in meta.get("slides", []):
+                clean_p = s_url.split("?", 1)[0]
+                bn = os.path.basename(clean_p)
+                if bn in copied_slides:
+                    cdn_slides.append(f"/ppt-decks/{deck_id}/{bn}?v={ver}")
+                else:
+                    cdn_slides.append(s_url)
+
+            cdn_media = []
+            for m_item in meta.get("media", []):
+                item = dict(m_item)
+                if item.get("kind") == "video":
+                    orig_src = item.get("fallback_src") or item.get("src", "")
+                    bn = os.path.basename(orig_src.split("?", 1)[0])
+                    if bn in copied_media:
+                        item["fallback_src"] = orig_src
+                        item["src"] = f"/ppt-decks/{deck_id}/media/{bn}"
+                if item.get("poster"):
+                    orig_p = item.get("fallback_poster") or item.get("poster", "")
+                    pbn = os.path.basename(orig_p.split("?", 1)[0])
+                    if pbn in copied_media:
+                        item["fallback_poster"] = orig_p
+                        item["poster"] = f"/ppt-decks/{deck_id}/media/{pbn}"
+                cdn_media.append(item)
+
+            meta["slides"] = cdn_slides
+            meta["media"] = cdn_media
+            meta["cdn_published"] = True
+            meta["cdn_status"] = "live"
+            meta["cdn_error"] = ""
+            meta["cdn_base"] = f"/ppt-decks/{deck_id}"
+            meta["cdn_updated_at"] = datetime.now().strftime("%Y-%m-%d %H:%M")
+            with open(mpath, "w", encoding="utf-8") as mf:
+                json.dump(meta, mf, ensure_ascii=False, indent=2)
+
+            with ppt_lock:
+                if ppt_state.get("active_deck_id") == deck_id:
+                    ppt_state["slides"] = cdn_slides
+                    ppt_state["media"] = cdn_media
+                    ppt_state["cdn_published"] = True
+                    ppt_state["cdn_status"] = "live"
+                    ppt_state["cdn_error"] = ""
+                    ppt_state["last_updated"] = time.time()
+                    save_state_locked()
+        except Exception as e:
+            _set_deck_cdn_status(deck_id, "error", str(e))
+
+    threading.Thread(target=_worker, daemon=True, name=f"cdn-pub-{deck_id}").start()
+
+
+def unpublish_deck_from_git_async(deck_id: str):
+    if not git_cdn_enabled():
+        return
+
+    def _worker():
+        try:
+            env = _git_env()
+            target_rel = f"public/ppt-decks/{deck_id}"
+            target_dir = os.path.join(GIT_REPO_DIR, target_rel)
+            with git_publish_lock:
+                subprocess.run(["git", "fetch", "origin", "main", "--depth", "1"], cwd=GIT_REPO_DIR, env=env, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=60)
+                subprocess.run(["git", "reset", "--hard", "origin/main"], cwd=GIT_REPO_DIR, env=env, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=30)
+                if not os.path.isdir(target_dir):
+                    return
+                shutil.rmtree(target_dir, ignore_errors=True)
+                subprocess.run(["git", "add", "-A", target_rel], cwd=GIT_REPO_DIR, env=env, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=30)
+                diff_chk = subprocess.run(["git", "diff", "--cached", "--quiet"], cwd=GIT_REPO_DIR, env=env)
+                if diff_chk.returncode != 0:
+                    subprocess.run(["git", "commit", "-m", f"chore(ppt-cdn): remove deleted deck {deck_id}"], cwd=GIT_REPO_DIR, env=env, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=60)
+                    subprocess.run(["git", "push", "origin", "main"], cwd=GIT_REPO_DIR, env=env, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=120)
+        except Exception:
+            pass
+
+    threading.Thread(target=_worker, daemon=True, name=f"cdn-del-{deck_id}").start()
 
 
 def find_soffice() -> str:
@@ -413,6 +616,12 @@ def default_state():
         "laser": {"x": -1, "y": -1, "active": False, "sender": ""},
         "participants": {},
         "participants_count": 1,
+        "preload_cmd_id": 0,
+        "preload_cmd_at": 0.0,
+        "preload_cmd_by": "",
+        "cdn_published": False,
+        "cdn_status": "idle",
+        "cdn_error": "",
         "converter_pptx": bool(find_soffice()),
     }
 
@@ -430,7 +639,7 @@ def load_state():
             ):
                 if k in saved:
                     st[k] = saved[k]
-            # 저장된 덱 manifest.json 최신 동기화 (재변환/미디어 추가 반영)
+            # 저장된 덱 manifest.json 최신 동기화 (재변환/미디어/CDN 추가 반영)
             if st["active_deck_id"] != "default":
                 mpath = os.path.join(DECKS_DIR, str(st["active_deck_id"]), "manifest.json")
                 if not os.path.isfile(mpath):
@@ -443,6 +652,9 @@ def load_state():
                     st["deck_version"] = int(meta.get("version") or st.get("deck_version") or 1)
                     st["total_slides"] = int(meta.get("slides_count") or len(st["slides"]))
                     st["current_slide"] = max(1, min(int(st["current_slide"]), max(1, st["total_slides"])))
+                    st["cdn_published"] = bool(meta.get("cdn_published", False))
+                    st["cdn_status"] = str(meta.get("cdn_status") or ("live" if st["cdn_published"] else "idle"))
+                    st["cdn_error"] = str(meta.get("cdn_error") or "")
         except Exception:
             pass
     st["media_state"] = default_media_state(st.get("current_slide", 1))
@@ -834,22 +1046,100 @@ class PptHandler(BaseHTTPRequestHandler):
             return
 
         if path == "/api/ppt/health":
-            self.send_json({"ok": True, "pptx": bool(find_soffice()), "pdf": bool(find_pdftoppm()), "video_overlay": True})
+            self.send_json({
+                "ok": True,
+                "pptx": bool(find_soffice()),
+                "pdf": bool(find_pdftoppm()),
+                "video_overlay": True,
+                "git_cdn": git_cdn_enabled(),
+            })
             return
 
         if path == "/api/ppt/state":
             client_id = (qs.get("cid", [""])[0] or self.client_address[0])[:48]
             cname = (qs.get("name", [""])[0] or "참가자")[:24]
+            crole = (qs.get("role", ["viewer"])[0] or "viewer")[:16]
+            if crole not in ("zep", "presenter", "viewer"):
+                crole = "viewer"
+            try:
+                vready = max(0, int(qs.get("vready", ["0"])[0] or 0))
+            except Exception:
+                vready = 0
+            try:
+                vtotal = max(0, int(qs.get("vtotal", ["0"])[0] or 0))
+            except Exception:
+                vtotal = 0
+            try:
+                vpct = max(0, min(100, int(qs.get("vpct", ["0"])[0] or 0)))
+            except Exception:
+                vpct = 0
+            vstatus = (qs.get("vstatus", ["idle"])[0] or "idle")[:16]
             now_t = time.time()
             with ppt_lock:
-                ppt_state["participants"][client_id] = {"name": cname, "last_seen": now_t}
-                stale = [k for k, v in ppt_state["participants"].items() if now_t - v.get("last_seen", 0) > 30]
+                mp4_total = sum(1 for m in ppt_state.get("media", []) if m.get("kind") == "video")
+                if vtotal == 0 and mp4_total > 0 and vstatus == "idle":
+                    vtotal = mp4_total
+                ppt_state["participants"][client_id] = {
+                    "cid": client_id,
+                    "name": cname,
+                    "role": crole,
+                    "vready": vready,
+                    "vtotal": vtotal,
+                    "vpct": vpct if vtotal > 0 else 100,
+                    "vstatus": vstatus if vtotal > 0 else "ready",
+                    "last_seen": now_t,
+                }
+                stale = [k for k, v in ppt_state["participants"].items() if now_t - v.get("last_seen", 0) > 25]
                 for k in stale:
                     del ppt_state["participants"][k]
                 ppt_state["participants_count"] = max(len(ppt_state["participants"]), 1)
                 ppt_state["converter_pptx"] = bool(find_soffice())
+
+                role_order = {"zep": 0, "presenter": 1, "viewer": 2}
+                plist = sorted(
+                    ppt_state["participants"].values(),
+                    key=lambda x: (role_order.get(x.get("role", "viewer"), 9), x.get("name", ""))
+                )
+                def _is_ready(p):
+                    return p["vtotal"] == 0 or (p["vready"] >= p["vtotal"] and p["vpct"] >= 100)
+
+                zep_list = [p for p in plist if p.get("role") == "zep"]
+                viewer_list = [p for p in plist if p.get("role") != "presenter"]
+                ready_all = sum(1 for p in plist if _is_ready(p))
+                zep_ready_cnt = sum(1 for p in zep_list if _is_ready(p))
+                viewer_ready_cnt = sum(1 for p in viewer_list if _is_ready(p))
+
+                readiness_summary = {
+                    "mp4_total": mp4_total,
+                    "total_clients": len(plist),
+                    "ready_clients": ready_all,
+                    "zep_count": len(zep_list),
+                    "zep_ready_count": zep_ready_cnt,
+                    "zep_vready": min((p["vready"] for p in zep_list), default=0),
+                    "zep_vtotal": mp4_total,
+                    "zep_pct": min((p["vpct"] for p in zep_list), default=0),
+                    "viewers_count": len(viewer_list),
+                    "viewers_ready_count": viewer_ready_cnt,
+                    "viewers_vready": min((p["vready"] for p in viewer_list), default=0),
+                    "viewers_pct": min((p["vpct"] for p in viewer_list), default=0),
+                    "participants": [
+                        {
+                            "cid": p["cid"],
+                            "name": p["name"],
+                            "role": p["role"],
+                            "vready": p["vready"],
+                            "vtotal": p["vtotal"],
+                            "vpct": p["vpct"],
+                            "vstatus": p["vstatus"],
+                        }
+                        for p in plist
+                    ],
+                }
+
                 snap = dict(ppt_state)
                 snap["server_now"] = now_t
+                snap["cdn_enabled"] = git_cdn_enabled()
+                snap["readiness_summary"] = readiness_summary
                 snap["participant_names"] = sorted({v["name"] for v in ppt_state["participants"].values() if v.get("name")})
                 snap.pop("participants", None)
             self.send_json(snap)
@@ -915,6 +1205,10 @@ class PptHandler(BaseHTTPRequestHandler):
                             "seq": prev_seq + 1,
                         }
                         ppt_state["last_updated"] = now_t
+                    elif act == "force_preload":
+                        ppt_state["preload_cmd_id"] = int(ppt_state.get("preload_cmd_id") or 0) + 1
+                        ppt_state["preload_cmd_at"] = time.time()
+                        ppt_state["preload_cmd_by"] = actor or ppt_state.get("presenter", "진행자")
                     elif act == "take_presenter":
                         req_name = str(data.get("name") or actor or "발표자").strip()[:24]
                         ppt_state["presenter"] = req_name
@@ -934,6 +1228,7 @@ class PptHandler(BaseHTTPRequestHandler):
                     "presenter": ppt_state["presenter"],
                     "presenter_lock": ppt_state.get("presenter_lock", True),
                     "media_state": ppt_state.get("media_state"),
+                    "preload_cmd_id": ppt_state.get("preload_cmd_id", 0),
                 })
             except Exception as e:
                 self.send_json({"status": "error", "message": str(e)}, status=400)
@@ -958,6 +1253,9 @@ class PptHandler(BaseHTTPRequestHandler):
                         ppt_state["media_state"] = default_media_state(1)
                         ppt_state["total_slides"] = 3
                         ppt_state["current_slide"] = 1
+                        ppt_state["cdn_published"] = False
+                        ppt_state["cdn_status"] = "idle"
+                        ppt_state["cdn_error"] = ""
                         ppt_state["last_updated"] = time.time()
                         ppt_state["updated_by"] = actor
                         save_state_locked()
@@ -980,6 +1278,9 @@ class PptHandler(BaseHTTPRequestHandler):
                         ppt_state["media_state"] = default_media_state(1)
                         ppt_state["total_slides"] = int(meta.get("slides_count") or len(ppt_state["slides"]))
                         ppt_state["current_slide"] = 1
+                        ppt_state["cdn_published"] = bool(meta.get("cdn_published", False))
+                        ppt_state["cdn_status"] = str(meta.get("cdn_status") or ("live" if ppt_state["cdn_published"] else "idle"))
+                        ppt_state["cdn_error"] = str(meta.get("cdn_error") or "")
                         ppt_state["last_updated"] = time.time()
                         ppt_state["updated_by"] = actor
                         save_state_locked()
@@ -1005,13 +1306,34 @@ class PptHandler(BaseHTTPRequestHandler):
                     self.send_json({"status": "error", "message": "재처리할 수 없는 덱 ID입니다."}, status=400)
                     return
                 meta = reprocess_pptx_deck(target_did, re_render_slides=re_render)
+                if git_cdn_enabled():
+                    publish_deck_to_git_async(target_did)
                 self.send_json({
                     "status": "ok",
                     "deck_id": target_did,
                     "slides_count": meta["slides_count"],
                     "media_count": meta["media_count"],
                     "version": meta["version"],
+                    "cdn_status": "pushing" if git_cdn_enabled() else "idle",
                 })
+            except Exception as e:
+                self.send_json({"status": "error", "message": str(e)}, status=400)
+            return
+
+        if path == "/api/ppt/decks/publish-cdn":
+            length = int(self.headers.get("Content-Length", 0))
+            body = self.rfile.read(length).decode("utf-8", errors="replace") if length > 0 else "{}"
+            try:
+                data = json.loads(body)
+                target_did = str(data.get("deck_id") or ppt_state.get("active_deck_id") or "").strip()
+                if not re.fullmatch(r"deck_[A-Za-z0-9_-]{6,60}", target_did):
+                    self.send_json({"status": "error", "message": "CDN 발행할 수 없는 덱 ID입니다."}, status=400)
+                    return
+                if not git_cdn_enabled():
+                    self.send_json({"status": "error", "message": "서버에 GitHub CDN Deploy Key가 구성되어 있지 않습니다."}, status=400)
+                    return
+                publish_deck_to_git_async(target_did)
+                self.send_json({"status": "ok", "deck_id": target_did, "cdn_status": "pushing"})
             except Exception as e:
                 self.send_json({"status": "error", "message": str(e)}, status=400)
             return
@@ -1058,6 +1380,8 @@ class PptHandler(BaseHTTPRequestHandler):
                         ppt_state["current_slide"] = max(1, min(int(ppt_state["current_slide"]), max(1, len(slides))))
                         ppt_state["last_updated"] = time.time()
                         save_state_locked()
+                if git_cdn_enabled():
+                    publish_deck_to_git_async(target_did)
                 self.send_json({"status": "ok", "deck_id": target_did, "slides_count": len(slides), "media_count": len(meta.get("media", []))})
             except Exception as e:
                 self.send_json({"status": "error", "message": str(e)}, status=500)
@@ -1077,6 +1401,8 @@ class PptHandler(BaseHTTPRequestHandler):
                     self.send_json({"status": "error", "message": "덱을 찾을 수 없습니다."}, status=404)
                     return
                 shutil.rmtree(dpath, ignore_errors=True)
+                if git_cdn_enabled():
+                    unpublish_deck_from_git_async(target_did)
                 with ppt_lock:
                     if ppt_state.get("active_deck_id") == target_did:
                         ppt_state["active_deck_id"] = "default"
@@ -1202,9 +1528,15 @@ class PptHandler(BaseHTTPRequestHandler):
                     ppt_state["media_state"] = default_media_state(1)
                     ppt_state["total_slides"] = len(slides)
                     ppt_state["current_slide"] = 1
+                    ppt_state["cdn_published"] = False
+                    ppt_state["cdn_status"] = "pushing" if git_cdn_enabled() else "idle"
+                    ppt_state["cdn_error"] = ""
                     ppt_state["last_updated"] = time.time()
                     ppt_state["updated_by"] = actor
                     save_state_locked()
+
+                if git_cdn_enabled():
+                    publish_deck_to_git_async(deck_id)
 
                 self.send_json({
                     "status": "ok",
@@ -1212,6 +1544,7 @@ class PptHandler(BaseHTTPRequestHandler):
                     "name": deck_title,
                     "total_slides": len(slides),
                     "media_count": len(media_items),
+                    "cdn_status": "pushing" if git_cdn_enabled() else "idle",
                 })
             except Exception as e:
                 if deck_path and os.path.isdir(deck_path):

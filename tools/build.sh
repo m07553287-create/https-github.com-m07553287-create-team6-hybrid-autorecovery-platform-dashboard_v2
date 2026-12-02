@@ -9,8 +9,8 @@ python3 tools/build_settings.py
 python3 -m py_compile backend/server.py
 python3 tools/export_public.py
 python3 tools/cache_bust.py
-# 비밀값 형태가 섞였는지 마지막 확인
-if grep -rEn "[\"'][0-9a-f]{16,}[\"']" backend public functions >/dev/null; then
+# 비밀값 형태가 섞였는지 마지막 확인 (바이너리 미디어 파일 제외)
+if grep -rIEn "[\"'][0-9a-f]{16,}[\"']" backend public functions >/dev/null; then
   echo "비밀값으로 보이는 문자열이 있습니다. 커밋하지 마세요." >&2; exit 1
 fi
 echo "build ok"

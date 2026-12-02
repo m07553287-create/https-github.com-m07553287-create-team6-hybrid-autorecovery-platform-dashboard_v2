@@ -670,8 +670,8 @@
 
     <!-- 우측 도구: 동기화 모드, 레이저 포인터, ZEP 화면공유 모드 -->
     <div class="top-right">
-      <span id="preload-status-badge" style="font-size:11px; color:#34d399; font-weight:700; white-space:nowrap; display:none;" title="동영상 사전 버퍼링 상태"></span>
-      <span id="part-count-badge" style="font-size:11px; color:#94a3b8; font-weight:700; white-space:nowrap;" title="현재 라이브 접속자 수">👥 1명</span>
+      <button type="button" class="nav-btn" id="preload-status-badge" onclick="openReadinessModal()" style="font-size:11px; padding:5px 9px; font-weight:800; white-space:nowrap; display:none;" title="클릭하여 공유화면(ZEP)·참가자별 영상 준비 현황 확인 및 강제 사전다운로드 실행"></button>
+      <span id="part-count-badge" style="font-size:11px; color:#94a3b8; font-weight:700; white-space:nowrap; cursor:pointer;" onclick="openReadinessModal()" title="현재 라이브 접속자 및 영상 준비 현황 보기">👥 1명</span>
       <button id="sync-mode-btn" class="sync-badge sync-on" onclick="toggleSyncMode()">동기화: 전체 연동 🟢</button>
       <button id="laser-btn" class="laser-btn" onclick="toggleLaser()">🔴 레이저</button>
       <button class="nav-btn" onclick="copyZepCastUrl()" style="background:#4c1d95; border-color:#7c3aed; color:#e9d5ff; font-size:11.5px; padding:6px 9px;" title="ZEP 임베드/화면공유용 수신 전용 URL(?view=zep)을 복사합니다">🔗 ZEP 링크</button>
@@ -710,6 +710,31 @@
 
 <!-- 숨김 MP4 사전 버퍼링 풀 (공유 시청자·ZEP 무지연 재생용) -->
 <div id="video-preload-pool" aria-hidden="true" style="position:fixed; left:-9999px; top:-9999px; width:2px; height:2px; overflow:hidden; opacity:0; pointer-events:none;"></div>
+
+<!-- 공유화면·참가자별 영상 준비 현황 & 강제 다운로드 모달 -->
+<div class="modal-overlay" id="readiness-modal" onclick="if(event.target===this)closeReadinessModal()">
+  <div class="modal-card modal-lg">
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+      <div class="modal-title" style="margin:0;">📺 공유화면(ZEP) · 접속자별 영상 준비 현황</div>
+      <button class="nav-btn" onclick="closeReadinessModal()" style="padding:4px 8px;">✕</button>
+    </div>
+    <div id="readiness-cdn-bar" style="display:flex; justify-content:space-between; align-items:center; gap:8px; background:#020617; border:1px solid #334155; border-radius:8px; padding:10px 12px; margin-bottom:12px; font-size:12px;">
+      <div id="readiness-cdn-text" style="color:#cbd5e1;">☁️ 전송 경로 확인 중...</div>
+      <div style="display:flex; gap:6px; flex-wrap:wrap;">
+        <button type="button" class="nav-btn" id="btn-publish-cdn" onclick="triggerPublishCdn()" style="font-size:11.5px; padding:5px 10px; background:#0f766e; border-color:#14b8a6; color:#fff; display:none;">☁️ GitHub CDN 발행</button>
+        <button type="button" class="nav-btn primary" onclick="triggerGlobalForcePreload()" style="font-size:11.5px; padding:5px 11px; font-weight:800;">⬇️ 전체 강제 사전다운로드</button>
+      </div>
+    </div>
+    <div style="font-size:11.5px; color:#94a3b8; margin-bottom:10px; line-height:1.45;">
+      모든 공유화면(ZEP)과 시청자 브라우저 메모리에 MP4 영상을 100% 강제 로드(Blob)해 재생 지연 없이 동시 재생할 수 있습니다.
+    </div>
+    <div id="readiness-list" style="max-height:320px; overflow-y:auto; display:flex; flex-direction:column; gap:7px;"></div>
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-top:14px; border-top:1px solid #1e293b; padding-top:12px;">
+      <button type="button" class="nav-btn" onclick="forceDownloadAllVideos(true)" style="font-size:11.5px;">🔄 내 화면만 다시 받기</button>
+      <button type="button" class="nav-btn" onclick="closeReadinessModal()">닫기</button>
+    </div>
+  </div>
+</div>
 
 <!-- 발표자 변경 팝업 모달 -->
 <div class="modal-overlay" id="presenter-modal" onclick="if(event.target===this)closePresenterModal()">
@@ -914,10 +939,53 @@ let userHasInteracted = false;
   window.addEventListener(ev, () => { userHasInteracted = true; }, { once: true, capture: true });
 });
 
-// MP4 사전 버퍼링 풀 (공유 시청자·ZEP 무지연 로드/재생용)
+// MP4 100% Blob 강제 사전 다운로드 풀 (공유 시청자·ZEP 무지연 로드/재생 + 실시간 진행률 보고)
 const videoPreloadPool = {}; // mediaId -> HTMLVideoElement (DOM 노드 재사용)
+const videoBlobState = {};   // mediaId -> { status, loaded, total, pct, blobUrl, src }
 let preloadTimers = [];
 let prefetchedSlideUrls = new Set();
+let lastPreloadCmdId = 0;
+let lastReadinessSummary = null;
+let activeCdnPublished = false;
+let activeCdnStatus = 'idle';
+let activeCdnError = '';
+let serverCdnEnabled = false;
+let forceDownloadRunToken = 0;
+
+function getMyClientRole() {
+  if (isGuestCastMode) return 'zep';
+  if (myName && myName === currentPresenter) return 'presenter';
+  return 'viewer';
+}
+
+function getMyVideoReadiness() {
+  const mp4s = (deckMedia || []).filter(m => m.kind === 'video');
+  const total = mp4s.length;
+  if (total === 0) return { vready: 0, vtotal: 0, vpct: 100, vstatus: 'ready' };
+  let ready = 0;
+  let pctSum = 0;
+  let anyLoading = false;
+  let anyError = false;
+  mp4s.forEach(m => {
+    const bs = videoBlobState[m.id];
+    const v = videoPreloadPool[m.id];
+    if (bs && bs.status === 'ready') {
+      ready += 1;
+      pctSum += 100;
+    } else if (bs && bs.status === 'loading') {
+      anyLoading = true;
+      pctSum += Number(bs.pct || 0);
+    } else if (v && v.readyState >= 3) {
+      ready += 1;
+      pctSum += 100;
+    } else if (bs && bs.status === 'error') {
+      anyError = true;
+    }
+  });
+  const vpct = Math.min(100, Math.round(pctSum / total));
+  const vstatus = ready >= total ? 'ready' : (anyLoading ? 'loading' : (anyError ? 'error' : 'idle'));
+  return { vready: ready, vtotal: total, vpct, vstatus };
+}
 
 function updatePreloadBadge() {
   const badge = document.getElementById('preload-status-badge');
@@ -927,18 +995,145 @@ function updatePreloadBadge() {
     badge.style.display = 'none';
     return;
   }
-  const readyCnt = mp4s.filter(m => {
-    const v = videoPreloadPool[m.id];
-    return v && v.readyState >= 3;
-  }).length;
-  badge.style.display = 'inline-block';
-  badge.style.color = readyCnt === mp4s.length ? '#34d399' : '#fbbf24';
-  badge.textContent = readyCnt === mp4s.length
-    ? `🎬 영상 ${readyCnt}/${mp4s.length} 준비완료`
-    : `⏳ 영상 버퍼링 ${readyCnt}/${mp4s.length}`;
+  const rs = lastReadinessSummary;
+  const mine = getMyVideoReadiness();
+  badge.style.display = 'inline-flex';
+  badge.style.alignItems = 'center';
+  badge.style.gap = '4px';
+
+  let label = '';
+  let allGood = false;
+  if (rs && rs.zep_count > 0) {
+    allGood = (rs.zep_ready_count >= rs.zep_count);
+    label = allGood
+      ? `📺 공유(ZEP): ${rs.zep_vready}/${mp4s.length} (100%) · ${rs.ready_clients}/${rs.total_clients}명`
+      : `⏳ 공유(ZEP) 로딩: ${rs.zep_vready}/${mp4s.length} (${rs.zep_pct}%)`;
+  } else if (rs && rs.viewers_count > 0) {
+    allGood = (rs.viewers_ready_count >= rs.viewers_count);
+    label = allGood
+      ? `📺 시청자: ${rs.viewers_vready}/${mp4s.length} (100%) · ${rs.ready_clients}/${rs.total_clients}명`
+      : `⏳ 시청자 로딩: ${rs.viewers_vready}/${mp4s.length} (${rs.viewers_pct}%)`;
+  } else {
+    allGood = (mine.vready >= mine.vtotal && mine.vpct >= 100);
+    label = allGood
+      ? `🎬 영상 ${mine.vready}/${mine.vtotal} 준비완료 (100%)`
+      : `⏳ 영상 다운로드 ${mine.vready}/${mine.vtotal} (${mine.vpct}%)`;
+  }
+  badge.textContent = label;
+  badge.style.borderColor = allGood ? '#10b981' : '#f59e0b';
+  badge.style.color = allGood ? '#34d399' : '#fcd34d';
+  badge.style.background = allGood ? 'rgba(16,185,129,0.14)' : 'rgba(245,158,11,0.14)';
+
+  const modal = document.getElementById('readiness-modal');
+  if (modal && modal.style.display === 'flex') {
+    renderReadinessModal();
+  }
+}
+
+function openReadinessModal() {
+  document.getElementById('readiness-modal').style.display = 'flex';
+  renderReadinessModal();
+}
+function closeReadinessModal() {
+  document.getElementById('readiness-modal').style.display = 'none';
+}
+
+function renderReadinessModal() {
+  const cdnText = document.getElementById('readiness-cdn-text');
+  const cdnBtn = document.getElementById('btn-publish-cdn');
+  if (cdnText) {
+    if (activeCdnPublished || activeCdnStatus === 'live') {
+      cdnText.innerHTML = '☁️ <b style="color:#34d399;">GitHub Pages 글로벌 CDN 서빙 활성</b> (초고속 병렬 다운로드 · s1 폴백 대기)';
+    } else if (activeCdnStatus === 'pushing' || activeCdnStatus === 'deploying') {
+      cdnText.innerHTML = '⏳ <b style="color:#fbbf24;">GitHub CDN 자동 발행 중...</b> (완료 즉시 CDN으로 자동 승격)';
+    } else if (activeCdnStatus === 'error') {
+      cdnText.innerHTML = `⚠️ <b style="color:#f87171;">CDN 발행 실패</b> (s1 서버 정상 서빙 중) · ${activeCdnError || ''}`;
+    } else {
+      cdnText.innerHTML = '🖥 <b style="color:#94a3b8;">s1 서버 직접 서빙 중</b> (GitHub CDN 발행 시 다중 시청자 속도 향상)';
+    }
+  }
+  if (cdnBtn) {
+    const showBtn = serverCdnEnabled && activeDeckType === 'custom' && activeCdnStatus !== 'pushing' && activeCdnStatus !== 'deploying';
+    cdnBtn.style.display = showBtn ? 'inline-block' : 'none';
+    cdnBtn.textContent = (activeCdnPublished || activeCdnStatus === 'live') ? '☁️ CDN 재발행' : '☁️ GitHub CDN 발행';
+  }
+
+  const listEl = document.getElementById('readiness-list');
+  if (!listEl) return;
+  const parts = (lastReadinessSummary && lastReadinessSummary.participants) ? lastReadinessSummary.participants : [];
+  if (!parts.length) {
+    listEl.innerHTML = '<div style="color:#94a3b8; font-size:12.5px; padding:14px; text-align:center;">접속자 정보를 수집 중입니다...</div>';
+    return;
+  }
+  listEl.innerHTML = parts.map(p => {
+    const isMe = (p.cid === clientId);
+    const roleTag = p.role === 'zep'
+      ? '<span style="background:rgba(139,92,246,0.22); color:#c4b5fd; border:1px solid rgba(139,92,246,0.5); padding:1px 6px; border-radius:4px; font-size:10.5px; font-weight:800;">📺 ZEP공유창</span>'
+      : p.role === 'presenter'
+        ? '<span style="background:rgba(16,185,129,0.2); color:#34d399; border:1px solid rgba(16,185,129,0.45); padding:1px 6px; border-radius:4px; font-size:10.5px; font-weight:800;">🎤 진행자</span>'
+        : '<span style="background:rgba(56,189,248,0.16); color:#7dd3fc; border:1px solid rgba(56,189,248,0.4); padding:1px 6px; border-radius:4px; font-size:10.5px; font-weight:800;">👤 시청자</span>';
+    const done = (p.vtotal === 0 || (p.vready >= p.vtotal && p.vpct >= 100));
+    const barColor = done ? '#10b981' : (p.vstatus === 'error' ? '#ef4444' : '#f59e0b');
+    const stText = p.vtotal === 0
+      ? '영상 없음'
+      : (done ? `✅ ${p.vready}/${p.vtotal} 완료 (100%)` : `⏳ ${p.vready}/${p.vtotal} 로딩중 (${p.vpct}%)`);
+    return `
+      <div style="background:#1e293b; border:1px solid ${done ? 'rgba(16,185,129,0.4)' : '#334155'}; border-radius:8px; padding:9px 12px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px; gap:8px;">
+          <div style="display:flex; align-items:center; gap:7px; font-size:12.5px; font-weight:700; color:#f1f5f9;">
+            ${roleTag}
+            <span>${p.name || '참가자'}${isMe ? ' <span style="color:#38bdf8; font-size:11px;">(나)</span>' : ''}</span>
+          </div>
+          <div style="font-size:11.5px; font-weight:800; color:${barColor};">${stText}</div>
+        </div>
+        <div style="height:6px; background:#0f172a; border-radius:999px; overflow:hidden;">
+          <div style="height:100%; width:${Math.max(0, Math.min(100, p.vpct || 0))}%; background:${barColor}; transition:width 0.25s ease;"></div>
+        </div>
+      </div>
+    `;
+  }).join('');
+}
+
+async function triggerGlobalForcePreload() {
+  try {
+    const r = await fetch('/api/ppt/action', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'force_preload', actor: myName || currentPresenter || '진행자' })
+    });
+    const d = await r.json();
+    if (d.status === 'ok') {
+      lastPreloadCmdId = Number(d.preload_cmd_id || lastPreloadCmdId);
+      showPptToast('⬇️ 모든 공유화면(ZEP)·시청자에게 MP4 100% 강제 사전다운로드 명령을 전송했습니다.');
+      forceDownloadAllVideos(true);
+    }
+  } catch (e) {}
+}
+
+async function triggerPublishCdn(deckId = null) {
+  const tid = deckId || activeDeckId;
+  if (!tid || tid === 'default') return;
+  try {
+    const r = await fetch('/api/ppt/decks/publish-cdn', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ deck_id: tid })
+    });
+    const d = await r.json();
+    if (d.status === 'ok') {
+      activeCdnStatus = 'pushing';
+      renderReadinessModal();
+      showPptToast('☁️ GitHub Pages 글로벌 CDN 발행을 시작했습니다 (약 30~60초 후 자동 전환).');
+    } else {
+      alert('CDN 발행 실패: ' + (d.message || '오류'));
+    }
+  } catch (e) {
+    alert('CDN 발행 통신 오류: ' + e.message);
+  }
 }
 
 function clearVideoPreloadPool() {
+  forceDownloadRunToken += 1;
   preloadTimers.forEach(t => clearTimeout(t));
   preloadTimers = [];
   const pool = document.getElementById('video-preload-pool');
@@ -951,6 +1146,14 @@ function clearVideoPreloadPool() {
       if (v.parentNode) v.parentNode.removeChild(v);
     } catch (e) {}
     delete videoPreloadPool[k];
+  });
+  Object.keys(videoBlobState).forEach(k => {
+    try {
+      if (videoBlobState[k] && videoBlobState[k].blobUrl) {
+        URL.revokeObjectURL(videoBlobState[k].blobUrl);
+      }
+    } catch (e) {}
+    delete videoBlobState[k];
   });
   if (pool) pool.innerHTML = '';
   updatePreloadBadge();
@@ -976,17 +1179,24 @@ function createOrGetPooledVideo(m) {
   const vid = document.createElement('video');
   vid.id = 'ppt-vid-' + m.id;
   vid.dataset.mediaId = m.id;
-  vid.src = m.src;
+  const bs = videoBlobState[m.id];
+  vid.src = (bs && bs.blobUrl) ? bs.blobUrl : m.src;
   if (m.poster) vid.poster = m.poster;
   vid.playsInline = true;
   vid.setAttribute('playsinline', '');
   vid.preload = 'auto';
-  vid.muted = true; // 백그라운드 버퍼링 중 소리 차단
+  vid.muted = true;
 
   let lastSeekSent = 0;
+  vid.addEventListener('error', () => {
+    // CDN URL 로드 실패 시 s1 로컬 fallback_src로 자동 폴백
+    if (m.fallback_src && vid.src && !vid.src.startsWith('blob:') && !vid.src.endsWith(m.fallback_src)) {
+      vid.src = m.fallback_src;
+      vid.load();
+    }
+  });
   vid.addEventListener('canplaythrough', updatePreloadBadge);
   vid.addEventListener('canplay', updatePreloadBadge);
-  vid.addEventListener('loadeddata', updatePreloadBadge);
 
   vid.addEventListener('play', () => {
     if (vid.parentNode === pool) return;
@@ -1032,24 +1242,110 @@ function createOrGetPooledVideo(m) {
   return vid;
 }
 
+async function downloadVideoToBlob(m, runToken) {
+  const prev = videoBlobState[m.id];
+  if (prev && prev.status === 'ready' && prev.blobUrl) return;
+  if (prev && prev.status === 'loading') return;
+
+  videoBlobState[m.id] = { status: 'loading', loaded: 0, total: 0, pct: 0, blobUrl: '', src: m.src };
+  updatePreloadBadge();
+
+  const tryUrls = [m.src];
+  if (m.fallback_src && m.fallback_src !== m.src) tryUrls.push(m.fallback_src);
+
+  for (const url of tryUrls) {
+    try {
+      const resp = await fetch(url, { cache: 'force-cache' });
+      if (!resp.ok) throw new Error('HTTP ' + resp.status);
+      const total = Number(resp.headers.get('Content-Length') || 0);
+      let blob;
+      if (resp.body && typeof resp.body.getReader === 'function') {
+        const reader = resp.body.getReader();
+        const chunks = [];
+        let loaded = 0;
+        let lastUiAt = 0;
+        while (true) {
+          if (runToken !== forceDownloadRunToken) {
+            try { reader.cancel(); } catch (e) {}
+            return;
+          }
+          const { done, value } = await reader.read();
+          if (done) break;
+          chunks.push(value);
+          loaded += value.byteLength;
+          const now = Date.now();
+          if (now - lastUiAt > 180) {
+            lastUiAt = now;
+            const pct = total > 0 ? Math.min(99, Math.round((loaded / total) * 100)) : 50;
+            videoBlobState[m.id] = { status: 'loading', loaded, total, pct, blobUrl: '', src: url };
+            updatePreloadBadge();
+          }
+        }
+        blob = new Blob(chunks, { type: resp.headers.get('Content-Type') || 'video/mp4' });
+      } else {
+        blob = await resp.blob();
+      }
+      if (runToken !== forceDownloadRunToken) return;
+      const blobUrl = URL.createObjectURL(blob);
+      videoBlobState[m.id] = { status: 'ready', loaded: blob.size, total: blob.size, pct: 100, blobUrl, src: url };
+
+      // 풀의 <video>가 재생 중이 아니면 즉시 RAM Blob URL로 교체해 0ms 재생 확보
+      const vid = createOrGetPooledVideo(m);
+      if (vid && vid.paused) {
+        const keepTime = vid.currentTime || 0;
+        vid._remoteApplyUntil = Date.now() + 500;
+        vid.src = blobUrl;
+        vid.load();
+        if (keepTime > 0.2) {
+          vid.addEventListener('loadedmetadata', () => {
+            try { vid.currentTime = keepTime; } catch (e) {}
+          }, { once: true });
+        }
+      }
+      updatePreloadBadge();
+      return;
+    } catch (e) {
+      // 다음 fallback URL 시도
+    }
+  }
+  if (runToken === forceDownloadRunToken) {
+    videoBlobState[m.id] = { status: 'error', loaded: 0, total: 0, pct: 0, blobUrl: '', src: m.src };
+    updatePreloadBadge();
+  }
+}
+
+async function forceDownloadAllVideos(forceResetErrors = false) {
+  const mp4s = (deckMedia || []).filter(m => m.kind === 'video');
+  if (!mp4s.length) { updatePreloadBadge(); return; }
+  const myToken = forceDownloadRunToken;
+  if (forceResetErrors) {
+    mp4s.forEach(m => {
+      if (videoBlobState[m.id] && videoBlobState[m.id].status === 'error') {
+        delete videoBlobState[m.id];
+      }
+    });
+  }
+  // 순차 다운로드로 네트워크 경합 방지 + 빠른 첫 영상 준비
+  for (const m of mp4s) {
+    if (myToken !== forceDownloadRunToken) return;
+    await downloadVideoToBlob(m, myToken);
+  }
+}
+
 function preloadDeckMedia(mediaList) {
   clearVideoPreloadPool();
   const list = (mediaList || []);
-  // YouTube 포함 덱이면 페이지 로드 즉시 YouTube IFrame API 사전 로드
   if (list.some(m => m.kind === 'youtube')) {
     ensureYtApi(() => {});
   }
   const mp4s = list.filter(m => m.kind === 'video');
   if (!mp4s.length) return;
-  // 여러 시청자가 동시 접속 시 서버 대역폭 스파이크를 분산하기 위해 0.2~1.8초 지터 후 순차 사전 버퍼링
-  const baseJitter = Math.floor(200 + Math.random() * 1600);
-  mp4s.forEach((m, idx) => {
-    const t = setTimeout(() => {
-      createOrGetPooledVideo(m);
-      updatePreloadBadge();
-    }, baseJitter + idx * 1400);
-    preloadTimers.push(t);
-  });
+  // 여러 시청자가 동시 입장해도 스파이크가 없도록 0.2~1.5초 지터 후 100% Blob 강제 사전 다운로드 자동 시작
+  const baseJitter = Math.floor(200 + Math.random() * 1300);
+  const t = setTimeout(() => {
+    forceDownloadAllVideos(false);
+  }, baseJitter);
+  preloadTimers.push(t);
   updatePreloadBadge();
 }
 
@@ -1867,6 +2163,7 @@ function renderDeckList(decks) {
           <div style="font-size:11.5px; color:#94a3b8;">
             <span style="background:#334155; color:#e2e8f0; padding:2px 6px; border-radius:4px; font-weight:bold;">${d.slides_count}장</span>
             ${mCount > 0 ? `<span style="background:rgba(245,158,11,0.2); color:#fbbf24; padding:2px 6px; border-radius:4px; font-weight:bold; margin-left:4px;">🎬 동영상 ${mCount}개</span>` : ''}
+            ${d.cdn_published ? '<span style="background:rgba(16,185,129,0.2); color:#34d399; padding:2px 6px; border-radius:4px; font-weight:bold; margin-left:4px;">☁️ GitHub CDN</span>' : (d.cdn_status === 'pushing' || d.cdn_status === 'deploying' ? '<span style="background:rgba(245,158,11,0.2); color:#fbbf24; padding:2px 6px; border-radius:4px; font-weight:bold; margin-left:4px;">⏳ CDN 발행중</span>' : '')}
             · 등록: ${d.created_at || '-'}
             ${d.type === 'builtin' ? '· <span style="color:#10b981;">내장 템플릿</span>' : '· <span style="color:#f59e0b;">사용자 업로드</span>'}
             ${d.bg_source === 'pdf_override' ? '· <span style="color:#38bdf8;">PDF 고화질 배경</span>' : ''}
@@ -1876,6 +2173,10 @@ function renderDeckList(decks) {
           ${isCurrent 
             ? '<span style="font-size:12px; font-weight:bold; color:#10b981; padding:6px 12px; background:rgba(16,185,129,0.15); border-radius:6px;">🟢 현재 발표 중</span>'
             : `<button class="nav-btn primary" onclick="selectDeck('${d.id}')" style="font-size:12px; padding:6px 12px;">선택하여 발표 ▶</button>`
+          }
+          ${d.type !== 'builtin' && serverCdnEnabled && !d.cdn_published && d.cdn_status !== 'pushing' && d.cdn_status !== 'deploying'
+            ? `<button class="nav-btn" onclick="triggerPublishCdn('${d.id}')" style="font-size:11px; padding:6px 8px; background:#0f766e; border-color:#14b8a6; color:#fff;" title="슬라이드·영상을 GitHub Pages CDN으로 발행">☁️ CDN</button>`
+            : ''
           }
           ${d.has_source_pptx
             ? `<button class="nav-btn" onclick="triggerReplaceBg('${d.id}')" style="font-size:11px; padding:6px 8px;" title="Canva/PowerPoint에서 저장한 원본 PDF로 배경만 덮어쓰기 (동영상·좌표 유지)">🖼 PDF배경</button>
@@ -2188,24 +2489,44 @@ window.addEventListener('keydown', (e) => {
   }
 });
 
-// 실시간 서버 상태 폴링 (중복 폴링 방지 + MP4 사전 버퍼링 트리거)
+// 실시간 서버 상태 폴링 (중복 폴링 방지 + 공유화면 영상 준비 현황 보고 + 원격 강제 다운로드 수신)
 let pollInFlight = false;
 async function pollPptState() {
   if (pollInFlight) return;
   pollInFlight = true;
   try {
-    const res = await fetch('/api/ppt/state?cid=' + encodeURIComponent(clientId) + '&name=' + encodeURIComponent(myName || (isGuestCastMode ? 'ZEP수신창' : '참가자')));
+    const mine = getMyVideoReadiness();
+    const role = getMyClientRole();
+    const q = new URLSearchParams({
+      cid: clientId,
+      name: myName || (isGuestCastMode ? 'ZEP수신창' : '참가자'),
+      role: role,
+      vready: String(mine.vready),
+      vtotal: String(mine.vtotal),
+      vpct: String(mine.vpct),
+      vstatus: mine.vstatus,
+    });
+    const res = await fetch('/api/ppt/state?' + q.toString());
     if (!res.ok) return;
     const d = await res.json();
 
-    // 1. 진행자 · 잠금 · 접속자 표시
+    // 1. 진행자 · 잠금 · 접속자 · 공유화면 준비 현황 · CDN 상태 표시
     currentPresenter = d.presenter || '미지정';
     presenterLock = d.presenter_lock !== false;
     updatePresenterUi();
     const pcEl = document.getElementById('part-count-badge');
     if (pcEl && d.participants_count) pcEl.innerText = '👥 ' + d.participants_count + '명';
 
-    // 2. 덱(프레젠테이션) 변경 또는 재변환(version 변경) 감지 시 즉시 전체 교체 + MP4 사전 버퍼링 시작
+    serverCdnEnabled = !!d.cdn_enabled;
+    activeCdnPublished = !!d.cdn_published;
+    activeCdnStatus = d.cdn_status || 'idle';
+    activeCdnError = d.cdn_error || '';
+    if (d.readiness_summary) {
+      lastReadinessSummary = d.readiness_summary;
+      updatePreloadBadge();
+    }
+
+    // 2. 덱(프레젠테이션) 변경 또는 재변환(version 변경) 감지 시 즉시 전체 교체 + MP4 강제 사전 다운로드 시작
     const srvVer = Number(d.deck_version || 0);
     if ((d.active_deck_id && d.active_deck_id !== activeDeckId) || (srvVer && srvVer !== activeDeckVersion)) {
       activeDeckId = d.active_deck_id;
@@ -2224,6 +2545,23 @@ async function pollPptState() {
       preloadDeckMedia(deckMedia);
       initThumbnails();
       renderSlide(d.current_slide || 1);
+    } else if (d.slides && d.media && activeCdnPublished && customSlides.length && customSlides[0] !== d.slides[0]) {
+      // CDN 발행 완료 시 활성 슬라이드를 끊지 않고 백그라운드 URL만 GitHub CDN으로 갱신
+      customSlides = d.slides;
+      deckMedia = d.media;
+    }
+
+    // 2-b. 진행자의 원격 강제 사전다운로드 명령 수신
+    const cmdId = Number(d.preload_cmd_id || 0);
+    if (cmdId > lastPreloadCmdId) {
+      const isInitialSync = (lastPreloadCmdId === 0);
+      lastPreloadCmdId = cmdId;
+      if (!isInitialSync) {
+        if (!isGuestCastMode) {
+          showPptToast(`⬇️ [${d.preload_cmd_by || '진행자'}] 요청으로 영상 100% 사전 다운로드를 시작합니다.`);
+        }
+        forceDownloadAllVideos(true);
+      }
     }
 
     // 3. 동기화 모드일 때 슬라이드 동기 이동 (사용자 조작 중 구버전 서버 상태 역방향 롤백 방지)
