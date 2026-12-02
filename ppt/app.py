@@ -737,8 +737,17 @@ class PptHandler(BaseHTTPRequestHandler):
 
         ext = os.path.splitext(safe_path)[1].lower()
         ctype = MIME_MAP.get(ext, "application/octet-stream")
-        file_size = os.path.getsize(safe_path)
+        st = os.stat(safe_path)
+        file_size = st.st_size
+        etag = f'W/"{file_size:x}-{int(st.st_mtime):x}"'
         range_hdr = self.headers.get("Range")
+
+        if not range_hdr and self.headers.get("If-None-Match") == etag:
+            self.send_response(304)
+            self.send_header("ETag", etag)
+            self.send_header("Cache-Control", "public, max-age=86400, immutable")
+            self.end_headers()
+            return
 
         start = 0
         end = file_size - 1
@@ -773,7 +782,8 @@ class PptHandler(BaseHTTPRequestHandler):
         self.send_response(status_code)
         self.send_header("Content-Type", ctype)
         self.send_header("Accept-Ranges", "bytes")
-        self.send_header("Cache-Control", "public, max-age=86400")
+        self.send_header("ETag", etag)
+        self.send_header("Cache-Control", "public, max-age=86400, immutable")
         if status_code == 206:
             self.send_header("Content-Range", f"bytes {start}-{end}/{file_size}")
         self.send_header("Content-Length", str(content_len))
@@ -787,7 +797,7 @@ class PptHandler(BaseHTTPRequestHandler):
                 f.seek(start)
                 remaining = content_len
                 while remaining > 0:
-                    chunk = f.read(min(65536, remaining))
+                    chunk = f.read(min(262144, remaining))
                     if not chunk:
                         break
                     self.wfile.write(chunk)
