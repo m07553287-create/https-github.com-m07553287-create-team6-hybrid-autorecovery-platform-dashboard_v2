@@ -168,25 +168,37 @@ def publish_deck_to_git_async(deck_id: str):
                 if not copied_slides:
                     raise RuntimeError("CDN 발행 대상 슬라이드 이미지가 없습니다.")
 
+                meta_pre = json.loads(open(mpath, encoding="utf-8").read())
+                pub_ver = str(int(meta_pre.get("version") or int(time.time())))
+                with open(os.path.join(target_dir, "cdn_rev.txt"), "w", encoding="utf-8") as rf:
+                    rf.write(pub_ver)
+
                 subprocess.run(["git", "add", f"public/ppt-decks/{deck_id}"], cwd=GIT_REPO_DIR, env=env, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=60)
                 diff_chk = subprocess.run(["git", "diff", "--cached", "--quiet"], cwd=GIT_REPO_DIR, env=env)
                 if diff_chk.returncode != 0:
                     subprocess.run(
-                        ["git", "commit", "-m", f"chore(ppt-cdn): publish deck {deck_id} ({len(copied_slides)} slides, {len(copied_media)} media)"],
+                        ["git", "commit", "-m", f"chore(ppt-cdn): publish deck {deck_id} v{pub_ver} ({len(copied_slides)} slides, {len(copied_media)} media)"],
                         cwd=GIT_REPO_DIR, env=env, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=60
                     )
                     subprocess.run(["git", "push", "origin", "main"], cwd=GIT_REPO_DIR, env=env, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=180)
 
             _set_deck_cdn_status(deck_id, "deploying", "")
 
-            # GitHub Pages 배포 완료 확인 (최대 180초, 5초 간격)
-            probe_file = copied_slides[0]
-            probe_url = f"{CDN_PUBLIC_ORIGIN}/ppt-decks/{deck_id}/{probe_file}"
+            # GitHub Pages 배포 완료 확인 (신규 cdn_rev.txt 버전 일치 확인, 최대 180초)
+            rev_url = f"{CDN_PUBLIC_ORIGIN}/ppt-decks/{deck_id}/cdn_rev.txt?t={int(time.time())}"
             live_ok = False
             for _ in range(36):
-                if _probe_cdn_url(probe_url):
-                    live_ok = True
-                    break
+                try:
+                    req = urllib.request.Request(
+                        f"{CDN_PUBLIC_ORIGIN}/ppt-decks/{deck_id}/cdn_rev.txt?t={int(time.time())}",
+                        headers={"User-Agent": "Mozilla/5.0", "Cache-Control": "no-cache"},
+                    )
+                    with urllib.request.urlopen(req, timeout=8) as r:
+                        if 200 <= r.status < 300 and r.read().decode("utf-8", errors="ignore").strip() == pub_ver:
+                            live_ok = True
+                            break
+                except Exception:
+                    pass
                 time.sleep(5)
 
             if not live_ok:
@@ -241,6 +253,7 @@ def publish_deck_to_git_async(deck_id: str):
                     ppt_state["cdn_error"] = ""
                     ppt_state["last_updated"] = time.time()
                     save_state_locked()
+                    notify_state_change_locked()
         except Exception as e:
             _set_deck_cdn_status(deck_id, "error", str(e))
 
@@ -962,53 +975,154 @@ def convert_pdf_to_pngs(pdf_path: str, deck_path: str, deck_id: str, ver: int = 
     return [f"/uploads/decks/{deck_id}/{f}{suffix}" for f in pngs]
 
 
+_PPTX_FONT_NORMALIZE = {
+    "IBM Plex Sans KR Bold": ("IBM Plex Sans KR", True),
+    "IBM Plex Sans KR SemiBold": ("IBM Plex Sans KR SemiBold", False),
+    "IBM Plex Sans KR Medium": ("IBM Plex Sans KR Medium", False),
+    "IBM Plex Sans KR": ("IBM Plex Sans KR", None),
+    "Nanum Square Bold": ("NanumSquare", True),
+    "Nanum Square ExtraBold": ("NanumSquare ExtraBold", True),
+    "Nanum Square Ultra-Bold": ("NanumSquare ExtraBold", True),
+    "Nanum Square": ("NanumSquare", None),
+    "Calibri (MS) Bold": ("Carlito", True),
+    "Calibri (MS)": ("Carlito", None),
+    "Calibri Bold": ("Carlito", True),
+    "Calibri": ("Carlito", None),
+    "Noto Sans Kr Bold": ("Noto Sans CJK KR", True),
+    "Noto Sans Kr": ("Noto Sans CJK KR", None),
+    "Noto Sans KR Bold": ("Noto Sans CJK KR", True),
+    "Noto Sans KR": ("Noto Sans CJK KR", None),
+    "Noto Sans Bold": ("Noto Sans", True),
+    "JetBrains Mono Bold": ("JetBrains Mono", True),
+    "Arimo Bold": ("Liberation Sans", True),
+    "Arimo": ("Liberation Sans", None),
+    "Consolas Bold": ("JetBrains Mono", True),
+    "Consolas": ("JetBrains Mono", None),
+}
+
+
 def _patch_pptx_single_line_boxes(pptx_in: str, pptx_out: str) -> None:
-    """Canva/PowerPoint에서 1줄 높이(cy <= 1.65*fontHeight)로 만든 단일 문단 텍스트박스가
-    Linux 폰트 메트릭 미세 차이로 2줄 줄바꿈·겹침되는 현상을 방지하기 위해 wrap="none"을 적용한다."""
+    """Canva/PowerPoint PPTX의 Linux LibreOffice 변환 시 발생하는 두 가지 레이아웃 깨짐을 보정한다:
+    1) 'IBM Plex Sans KR Bold' 등 볼드 결합 폰트명이 Noto Sans로 오폴백되는 현상 → 정식 패밀리+b="1" 정규화
+    2) 1줄 높이(cy <= 1.75*fontHeight) 단일 문단 텍스트박스가 spAutoFit과 충돌해 wrap="none"이 무시되며
+       2줄 줄바꿈·아래 본문 겹침되는 현상 → wrap="none" + noAutofit + 슬라이드 경계 내 cx 안전 확장."""
     ns = {
         "p": "http://schemas.openxmlformats.org/presentationml/2006/main",
         "a": "http://schemas.openxmlformats.org/drawingml/2006/main",
     }
-    with zipfile.ZipFile(pptx_in, "r") as zin, zipfile.ZipFile(pptx_out, "w", zipfile.ZIP_DEFLATED) as zout:
-        for item in zin.infolist():
-            data = zin.read(item.filename)
-            if item.filename.startswith("ppt/slides/slide") and item.filename.endswith(".xml"):
-                try:
-                    txt = data.decode("utf-8")
-                    for m in re.finditer(r'xmlns:([A-Za-z0-9_]+)="([^"]+)"', txt):
-                        ET.register_namespace(m.group(1), m.group(2))
-                    root = ET.fromstring(data)
-                    changed = False
-                    for sp in root.findall(".//p:sp", ns):
-                        txBody = sp.find("p:txBody", ns)
-                        xfrm = sp.find("p:spPr/a:xfrm", ns)
-                        if txBody is None or xfrm is None:
-                            continue
-                        ext = xfrm.find("a:ext", ns)
-                        bodyPr = txBody.find("a:bodyPr", ns)
-                        if ext is None or bodyPr is None:
-                            continue
-                        cy = int(ext.attrib.get("cy", 0))
-                        if cy <= 0:
-                            continue
-                        paras = txBody.findall("a:p", ns)
-                        non_empty = [
-                            p for p in paras
-                            if "".join(t.text or "" for t in p.findall(".//a:t", ns)).strip()
-                        ]
-                        if len(non_empty) != 1 or txBody.findall(".//a:br", ns):
-                            continue
-                        rprs = txBody.findall(".//a:rPr", ns)
-                        max_sz = max([int(r.attrib.get("sz", 1800)) for r in rprs] or [1800])
-                        line_h = max_sz * 127  # 1pt = 12700 EMU, sz = 1/100 pt
-                        if cy <= line_h * 1.65 and bodyPr.attrib.get("wrap") != "none":
-                            bodyPr.attrib["wrap"] = "none"
-                            changed = True
-                    if changed:
-                        data = ET.tostring(root, encoding="utf-8", xml_declaration=True)
-                except Exception:
-                    pass
-            zout.writestr(item, data)
+    a_ns = "{http://schemas.openxmlformats.org/drawingml/2006/main}"
+    slide_cx = 12192000
+    with zipfile.ZipFile(pptx_in, "r") as zin:
+        try:
+            pres_root = ET.fromstring(zin.read("ppt/presentation.xml"))
+            sld_sz = pres_root.find(".//p:sldSz", ns)
+            if sld_sz is not None and int(sld_sz.attrib.get("cx", 0)) > 0:
+                slide_cx = int(sld_sz.attrib["cx"])
+        except Exception:
+            pass
+
+        with zipfile.ZipFile(pptx_out, "w", zipfile.ZIP_DEFLATED) as zout:
+            for item in zin.infolist():
+                data = zin.read(item.filename)
+                if item.filename.startswith("ppt/slides/slide") and item.filename.endswith(".xml"):
+                    try:
+                        txt = data.decode("utf-8")
+                        for m in re.finditer(r'xmlns:([A-Za-z0-9_]+)="([^"]+)"', txt):
+                            ET.register_namespace(m.group(1), m.group(2))
+                        root = ET.fromstring(data)
+                        changed = False
+
+                        # 1) 결합 볼드/윈도우 폰트명 정규화 (모든 텍스트 런)
+                        for r in root.findall(".//a:r", ns):
+                            rPr = r.find("a:rPr", ns)
+                            if rPr is None:
+                                continue
+                            for tag in ("a:latin", "a:ea", "a:cs", "a:sym"):
+                                el = rPr.find(tag, ns)
+                                if el is not None:
+                                    tf = el.attrib.get("typeface")
+                                    if tf in _PPTX_FONT_NORMALIZE:
+                                        nf, is_b = _PPTX_FONT_NORMALIZE[tf]
+                                        if el.attrib["typeface"] != nf:
+                                            el.attrib["typeface"] = nf
+                                            changed = True
+                                        if is_b is True and rPr.attrib.get("b") not in ("1", "true"):
+                                            rPr.attrib["b"] = "1"
+                                            changed = True
+
+                        # 2) 단일 문단 1줄 높이 텍스트박스 줄바꿈·겹침 방지
+                        for sp in root.findall(".//p:sp", ns):
+                            txBody = sp.find("p:txBody", ns)
+                            xfrm = sp.find("p:spPr/a:xfrm", ns)
+                            if txBody is None or xfrm is None:
+                                continue
+                            ext = xfrm.find("a:ext", ns)
+                            off = xfrm.find("a:off", ns)
+                            bodyPr = txBody.find("a:bodyPr", ns)
+                            if ext is None or bodyPr is None:
+                                continue
+                            cy = int(ext.attrib.get("cy", 0))
+                            cx = int(ext.attrib.get("cx", 0))
+                            if cy <= 0 or cx <= 0:
+                                continue
+                            paras = txBody.findall("a:p", ns)
+                            non_empty = [
+                                p for p in paras
+                                if "".join(t.text or "" for t in p.findall(".//a:t", ns)).strip()
+                            ]
+                            if len(non_empty) != 1 or txBody.findall(".//a:br", ns):
+                                continue
+                            rprs = txBody.findall(".//a:rPr", ns)
+                            max_sz = max([int(r.attrib.get("sz", 1800)) for r in rprs] or [1800])
+                            line_h = max_sz * 127  # 1pt = 12700 EMU, sz = 1/100 pt
+                            if cy <= line_h * 1.75:
+                                if bodyPr.attrib.get("wrap") != "none":
+                                    bodyPr.attrib["wrap"] = "none"
+                                    changed = True
+                                # LibreOffice가 spAutoFit 존재 시 wrap="none"을 무시하므로 noAutofit으로 치환
+                                had_autofit = False
+                                for child in list(bodyPr):
+                                    if child.tag.endswith(("spAutoFit", "normAutofit", "noAutofit")):
+                                        if not child.tag.endswith("noAutofit"):
+                                            had_autofit = True
+                                        bodyPr.remove(child)
+                                if had_autofit or not any(c.tag.endswith("noAutofit") for c in bodyPr):
+                                    ET.SubElement(bodyPr, f"{a_ns}noAutofit")
+                                    changed = True
+
+                                # 좁은 1줄 박스는 슬라이드 경계 내에서 안전 폭 확보
+                                pPr = non_empty[0].find("a:pPr", ns)
+                                algn = pPr.attrib.get("algn", "l") if pPr is not None else "l"
+                                full_txt = "".join(t.text or "" for t in non_empty[0].findall(".//a:t", ns)).strip()
+                                est_emu = int(
+                                    sum(1.06 if ord(c) > 127 else 0.64 for c in full_txt) * line_h * 1.24
+                                )
+                                if est_emu > cx and off is not None:
+                                    ox = int(off.attrib.get("x", 0))
+                                    margin = 90000
+                                    if algn in ("l", "just", "dist"):
+                                        new_cx = min(max(cx, slide_cx - ox - margin), est_emu)
+                                        if new_cx > cx:
+                                            ext.attrib["cx"] = str(new_cx)
+                                            changed = True
+                                    elif algn == "ctr":
+                                        extra = min(est_emu - cx, int(cx * 0.45))
+                                        half = extra // 2
+                                        if ox - half >= margin and ox + cx + half <= slide_cx - margin:
+                                            off.attrib["x"] = str(ox - half)
+                                            ext.attrib["cx"] = str(cx + 2 * half)
+                                            changed = True
+                                    elif algn == "r":
+                                        extra = min(est_emu - cx, max(0, ox - margin))
+                                        if extra > 0:
+                                            off.attrib["x"] = str(ox - extra)
+                                            ext.attrib["cx"] = str(cx + extra)
+                                            changed = True
+                        if changed:
+                            data = ET.tostring(root, encoding="utf-8", xml_declaration=True)
+                    except Exception:
+                        pass
+                zout.writestr(item, data)
 
 
 def _patch_odp_korean_layout(odp_in: str, odp_out: str) -> None:
@@ -1151,8 +1265,17 @@ def reprocess_pptx_deck(deck_id: str, re_render_slides: bool = True) -> dict:
             ppt_state["total_slides"] = len(slides)
             ppt_state["current_slide"] = max(1, min(int(ppt_state["current_slide"]), max(1, len(slides))))
             ppt_state["media_state"] = default_media_state(ppt_state["current_slide"])
+            ppt_state["cdn_published"] = False
+            ppt_state["cdn_status"] = "pushing" if git_cdn_enabled() else "idle"
+            ppt_state["sync_all_cmd_id"] = int(ppt_state.get("sync_all_cmd_id") or 0) + 1
+            ppt_state["sync_all_cmd_at"] = time.time()
+            ppt_state["sync_all_cmd_by"] = "시스템(재변환)"
+            ppt_state["preload_cmd_id"] = int(ppt_state.get("preload_cmd_id") or 0) + 1
+            ppt_state["preload_cmd_at"] = time.time()
+            ppt_state["preload_cmd_by"] = "시스템(재변환)"
             ppt_state["last_updated"] = time.time()
             save_state_locked()
+            notify_state_change_locked()
     return meta
 
 
@@ -1335,6 +1458,8 @@ class PptHandler(BaseHTTPRequestHandler):
                                 "media_state": ppt_state.get("media_state"),
                                 "preload_cmd_id": ppt_state.get("preload_cmd_id", 0),
                                 "preload_cmd_by": ppt_state.get("preload_cmd_by", ""),
+                                "sync_all_cmd_id": ppt_state.get("sync_all_cmd_id", 0),
+                                "sync_all_cmd_by": ppt_state.get("sync_all_cmd_by", ""),
                                 **web_sync_fields_locked(),
                             }
                         else:
@@ -1369,6 +1494,22 @@ class PptHandler(BaseHTTPRequestHandler):
             vstatus = (qs.get("vstatus", ["idle"])[0] or "idle")[:16]
             audio_ok = (qs.get("audio", ["0"])[0] == "1")
             try:
+                sready = max(0, int(qs.get("sready", ["0"])[0] or 0))
+            except Exception:
+                sready = 0
+            try:
+                stotal = max(0, int(qs.get("stotal", ["0"])[0] or 0))
+            except Exception:
+                stotal = 0
+            try:
+                spct = max(0, min(100, int(qs.get("spct", ["0"])[0] or 0)))
+            except Exception:
+                spct = 0
+            try:
+                sver = max(0, int(qs.get("sver", ["0"])[0] or 0))
+            except Exception:
+                sver = 0
+            try:
                 mcur = float(qs.get("mcur", ["-1"])[0] or -1.0)
             except Exception:
                 mcur = -1.0
@@ -1381,16 +1522,33 @@ class PptHandler(BaseHTTPRequestHandler):
             now_t = time.time()
             with ppt_lock:
                 mp4_total = sum(1 for m in ppt_state.get("media", []) if m.get("kind") == "video")
+                slides_total = len(ppt_state.get("slides", [])) if ppt_state.get("active_deck_type") == "custom" else 0
+                cur_dver = int(ppt_state.get("deck_version") or 1)
                 if vtotal == 0 and mp4_total > 0 and vstatus == "idle":
                     vtotal = mp4_total
+                if stotal == 0 and slides_total > 0:
+                    stotal = slides_total
+                eff_vpct = vpct if vtotal > 0 else 100
+                eff_spct = spct if stotal > 0 else 100
+                if stotal > 0 and vtotal > 0:
+                    all_pct = int(round(eff_spct * 0.5 + eff_vpct * 0.5))
+                elif stotal > 0:
+                    all_pct = eff_spct
+                else:
+                    all_pct = eff_vpct
                 ppt_state["participants"][client_id] = {
                     "cid": client_id,
                     "name": cname,
                     "role": crole,
                     "vready": vready,
                     "vtotal": vtotal,
-                    "vpct": vpct if vtotal > 0 else 100,
+                    "vpct": eff_vpct,
                     "vstatus": vstatus if vtotal > 0 else "ready",
+                    "sready": sready,
+                    "stotal": stotal,
+                    "spct": eff_spct,
+                    "sver": sver,
+                    "all_pct": all_pct,
                     "audio_ok": audio_ok,
                     "mcur": mcur,
                     "mbuf": mbuf,
@@ -1411,7 +1569,10 @@ class PptHandler(BaseHTTPRequestHandler):
                     key=lambda x: (role_order.get(x.get("role", "viewer"), 9), x.get("name", ""))
                 )
                 def _is_ready(p):
-                    return p["vtotal"] == 0 or (p["vready"] >= p["vtotal"] and p["vpct"] >= 100)
+                    v_ok = (p["vtotal"] == 0 or (p["vready"] >= p["vtotal"] and p["vpct"] >= 100))
+                    s_ok = (p.get("stotal", 0) == 0 or (p.get("sready", 0) >= p.get("stotal", 0) and p.get("spct", 0) >= 100))
+                    ver_ok = (p.get("sver", 0) == 0 or p.get("sver", 0) == cur_dver)
+                    return v_ok and s_ok and ver_ok
 
                 zep_list = [p for p in plist if p.get("role") == "zep"]
                 viewer_list = [p for p in plist if p.get("role") != "presenter"]
@@ -1423,6 +1584,8 @@ class PptHandler(BaseHTTPRequestHandler):
 
                 readiness_summary = {
                     "mp4_total": mp4_total,
+                    "slides_total": slides_total,
+                    "deck_version": cur_dver,
                     "total_clients": len(plist),
                     "ready_clients": ready_all,
                     "zep_count": len(zep_list),
@@ -1430,12 +1593,15 @@ class PptHandler(BaseHTTPRequestHandler):
                     "zep_audio_count": zep_audio_cnt,
                     "zep_vready": min((p["vready"] for p in zep_list), default=0),
                     "zep_vtotal": mp4_total,
-                    "zep_pct": min((p["vpct"] for p in zep_list), default=0),
+                    "zep_sready": min((p.get("sready", 0) for p in zep_list), default=0),
+                    "zep_stotal": slides_total,
+                    "zep_pct": min((p.get("all_pct", p["vpct"]) for p in zep_list), default=0),
                     "viewers_count": len(viewer_list),
                     "viewers_ready_count": viewer_ready_cnt,
                     "viewers_audio_count": viewer_audio_cnt,
                     "viewers_vready": min((p["vready"] for p in viewer_list), default=0),
-                    "viewers_pct": min((p["vpct"] for p in viewer_list), default=0),
+                    "viewers_sready": min((p.get("sready", 0) for p in viewer_list), default=0),
+                    "viewers_pct": min((p.get("all_pct", p["vpct"]) for p in viewer_list), default=0),
                     "participants": [
                         {
                             "cid": p["cid"],
@@ -1445,6 +1611,12 @@ class PptHandler(BaseHTTPRequestHandler):
                             "vtotal": p["vtotal"],
                             "vpct": p["vpct"],
                             "vstatus": p["vstatus"],
+                            "sready": p.get("sready", 0),
+                            "stotal": p.get("stotal", 0),
+                            "spct": p.get("spct", 100),
+                            "sver": p.get("sver", 0),
+                            "all_pct": p.get("all_pct", p["vpct"]),
+                            "synced": _is_ready(p),
                             "audio_ok": bool(p.get("audio_ok")),
                         }
                         for p in plist
@@ -1675,11 +1847,45 @@ class PptHandler(BaseHTTPRequestHandler):
                         ppt_state["web_status"] = new
                         if changed:
                             notify_state_change_locked()
-                    elif act == "force_preload":
+                    elif act in ("force_preload", "force_sync_all"):
+                        now_t = time.time()
+                        new_ver = int(now_t)
+                        if new_ver <= int(ppt_state.get("deck_version") or 0):
+                            new_ver = int(ppt_state.get("deck_version") or 0) + 1
+                        def _bump_v(u: str) -> str:
+                            if not u or u.startswith("data:") or u.startswith("blob:"):
+                                return u
+                            base = re.sub(r"([?&])v=\d+", r"\1", u).rstrip("?&")
+                            sep = "&" if "?" in base else "?"
+                            return f"{base}{sep}v={new_ver}"
+                        if ppt_state.get("active_deck_type") == "custom":
+                            ppt_state["deck_version"] = new_ver
+                            ppt_state["slides"] = [_bump_v(u) for u in (ppt_state.get("slides") or [])]
+                            new_media = []
+                            for m in (ppt_state.get("media") or []):
+                                mc = dict(m)
+                                if mc.get("kind") == "video":
+                                    if mc.get("src"):
+                                        mc["src"] = _bump_v(mc["src"])
+                                    if mc.get("fallback_src"):
+                                        mc["fallback_src"] = _bump_v(mc["fallback_src"])
+                                    if mc.get("poster"):
+                                        mc["poster"] = _bump_v(mc["poster"])
+                                new_media.append(mc)
+                            ppt_state["media"] = new_media
                         ppt_state["preload_cmd_id"] = int(ppt_state.get("preload_cmd_id") or 0) + 1
-                        ppt_state["preload_cmd_at"] = time.time()
+                        ppt_state["preload_cmd_at"] = now_t
                         ppt_state["preload_cmd_by"] = actor or ppt_state.get("presenter", "진행자")
+                        ppt_state["sync_all_cmd_id"] = int(ppt_state.get("sync_all_cmd_id") or 0) + 1
+                        ppt_state["sync_all_cmd_at"] = now_t
+                        ppt_state["sync_all_cmd_by"] = actor or ppt_state.get("presenter", "진행자")
+                        ppt_state["last_updated"] = now_t
+                        save_state_locked()
                         notify_state_change_locked()
+                        if data.get("republish_cdn") and git_cdn_enabled() and ppt_state.get("active_deck_type") == "custom":
+                            did_pub = str(ppt_state.get("active_deck_id") or "")
+                            if did_pub.startswith("deck_"):
+                                publish_deck_to_git_async(did_pub)
                     elif act == "take_presenter":
                         req_name = str(data.get("name") or actor or "발표자").strip()[:24]
                         ppt_state["presenter"] = req_name
@@ -1704,6 +1910,8 @@ class PptHandler(BaseHTTPRequestHandler):
                     "pace_mode": ppt_state.get("pace_mode", "slowest"),
                     "media_state": ppt_state.get("media_state"),
                     "preload_cmd_id": ppt_state.get("preload_cmd_id", 0),
+                    "sync_all_cmd_id": ppt_state.get("sync_all_cmd_id", 0),
+                    "deck_version": ppt_state.get("deck_version", 1),
                 })
             except Exception as e:
                 self.send_json({"status": "error", "message": str(e)}, status=400)
