@@ -381,8 +381,25 @@
     white-space: nowrap;
   }
   body.zep-cast-mode .media-sync-bar,
-  body.zep-clean-mode .media-sync-bar {
+  body.zep-clean-mode .media-sync-bar,
+  body.zep-cast-mode .sync-live-pill {
     display: none !important;
+  }
+  .sync-live-pill {
+    position: absolute;
+    top: 8px;
+    left: 8px;
+    z-index: 30;
+    background: rgba(2, 6, 23, 0.82);
+    border: 1px solid rgba(16, 185, 129, 0.55);
+    color: #34d399;
+    padding: 4px 10px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 800;
+    pointer-events: none;
+    display: none;
+    backdrop-filter: blur(4px);
   }
   .unmute-pill {
     position: absolute;
@@ -885,9 +902,91 @@ let isZepMode = false;
 let selectedUploadFiles = [];
 let userActionLockUntil = 0; // 사용자 조작 시 서버 폴링에 의한 핑퐁(왔다갔다) 방지 락
 let localMediaLockUntil = 0; // 동영상 재생/정지/탐색 직후 서버 에코 방지 락
-let applyingRemoteMedia = false;
-let lastYtSyncStamp = '';
 let replaceBgTargetDeckId = '';
+
+// 사용자 제스처 여부 추적 (브라우저 자동재생 정책 대응)
+let userHasInteracted = false;
+['pointerdown', 'keydown'].forEach(ev => {
+  window.addEventListener(ev, () => { userHasInteracted = true; }, { once: true, capture: true });
+});
+
+// YouTube IFrame Player API 로더 & 활성 플레이어 관리
+let ytApiLoaded = false;
+let ytApiLoading = false;
+let ytReadyCallbacks = [];
+let ytPlayers = {}; // mediaId -> { player, ready, pendingState, remoteApplyUntil, lastSeq }
+let presenterHeartbeatTimer = null;
+
+function ensureYtApi(cb) {
+  if (ytApiLoaded && window.YT && window.YT.Player) {
+    cb();
+    return;
+  }
+  ytReadyCallbacks.push(cb);
+  if (!ytApiLoading) {
+    ytApiLoading = true;
+    const prev = window.onYouTubeIframeAPIReady;
+    window.onYouTubeIframeAPIReady = function() {
+      ytApiLoaded = true;
+      if (typeof prev === 'function') { try { prev(); } catch (e) {} }
+      const cbs = ytReadyCallbacks.splice(0);
+      cbs.forEach(fn => { try { fn(); } catch (e) {} });
+    };
+    const tag = document.createElement('script');
+    tag.src = 'https://www.youtube.com/iframe_api';
+    tag.async = true;
+    document.head.appendChild(tag);
+  }
+}
+
+function stopPresenterHeartbeat() {
+  if (presenterHeartbeatTimer) {
+    clearInterval(presenterHeartbeatTimer);
+    presenterHeartbeatTimer = null;
+  }
+}
+
+function startPresenterHeartbeat(mediaId, kind) {
+  stopPresenterHeartbeat();
+  presenterHeartbeatTimer = setInterval(() => {
+    if (!canControlNow()) { stopPresenterHeartbeat(); return; }
+    if (kind === 'video') {
+      const vid = document.getElementById('ppt-vid-' + mediaId);
+      if (!vid || vid.paused || vid.ended) { stopPresenterHeartbeat(); return; }
+      broadcastMediaSync(mediaId, true, vid.currentTime || 0, true);
+    } else if (kind === 'youtube') {
+      const entry = ytPlayers[mediaId];
+      if (!entry || !entry.ready || !entry.player) { stopPresenterHeartbeat(); return; }
+      try {
+        if (entry.player.getPlayerState() !== window.YT.PlayerState.PLAYING) { stopPresenterHeartbeat(); return; }
+        broadcastMediaSync(mediaId, true, entry.player.getCurrentTime() || 0, true);
+      } catch (e) { stopPresenterHeartbeat(); }
+    }
+  }, 2000);
+}
+
+function destroyYtPlayers() {
+  stopPresenterHeartbeat();
+  Object.keys(ytPlayers).forEach(k => {
+    try {
+      if (ytPlayers[k] && ytPlayers[k].player && ytPlayers[k].player.destroy) {
+        ytPlayers[k].player.destroy();
+      }
+    } catch (e) {}
+  });
+  ytPlayers = {};
+}
+
+function setSyncLiveBadge(mediaId, text, active) {
+  const el = document.getElementById('sync-live-' + mediaId);
+  if (!el) return;
+  if (active) {
+    el.textContent = text;
+    el.style.display = 'inline-block';
+  } else {
+    el.style.display = 'none';
+  }
+}
 
 function fitSlideStage() {
   const outer = document.getElementById('slide-stage-outer');
@@ -920,12 +1019,18 @@ function canControlNow() {
   return Boolean(myName && myName === currentPresenter);
 }
 
-async function broadcastMediaSync(mediaId, playing, timeSec) {
-  if (isGuestCastMode || applyingRemoteMedia) return;
-  if (!canControlNow()) return;
-  localMediaLockUntil = Date.now() + 1200;
+async function broadcastMediaSync(mediaId, playing, timeSec, silent = false) {
+  if (isGuestCastMode) return;
+  if (!canControlNow()) {
+    if (!silent) {
+      showPptToast(`현재 진행자는 [${currentPresenter}] 입니다. 내 재생 화면을 전체 공유하려면 [🎤 진행자 선택]을 눌러주세요.`, true);
+    }
+    return;
+  }
+  localMediaLockUntil = Date.now() + 1000;
+  setSyncLiveBadge(mediaId, playing ? '🟢 전체 화면 동기 재생 중' : '', playing);
   try {
-    await fetch('/api/ppt/action', {
+    const r = await fetch('/api/ppt/action', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -934,22 +1039,22 @@ async function broadcastMediaSync(mediaId, playing, timeSec) {
         media_id: mediaId,
         playing: !!playing,
         time: Number(timeSec || 0),
-        actor: myName || currentPresenter || '발표자'
+        actor: myName || currentPresenter || '발표자',
+        cid: clientId
       })
     });
-  } catch (e) {}
-}
-
-function sendYtCommand(iframeEl, func, args = []) {
-  if (!iframeEl || !iframeEl.contentWindow) return;
-  try {
-    iframeEl.contentWindow.postMessage(JSON.stringify({ event: 'command', func, args }), '*');
+    if (r.status === 403 && !silent) {
+      const d = await r.json();
+      showPptToast(d.message || '진행자 선택 후 전체 동기 재생할 수 있습니다.', true);
+    }
   } catch (e) {}
 }
 
 function controlSlideMedia(mediaId, kind, cmd) {
+  userHasInteracted = true;
   if (!canControlNow()) {
     showPptToast(`현재 진행자는 [${currentPresenter}] 입니다. 동영상 동기 제어는 [🎤 진행자 선택] 후 가능합니다.`, true);
+    openPresenterModal();
     return;
   }
   if (kind === 'video') {
@@ -959,105 +1064,267 @@ function controlSlideMedia(mediaId, kind, cmd) {
       vid.currentTime = 0;
       vid.play().catch(() => {});
       broadcastMediaSync(mediaId, true, 0);
+      startPresenterHeartbeat(mediaId, 'video');
     } else if (cmd === 'toggle') {
       if (vid.paused) {
         vid.play().catch(() => {});
         broadcastMediaSync(mediaId, true, vid.currentTime || 0);
+        startPresenterHeartbeat(mediaId, 'video');
       } else {
         vid.pause();
+        stopPresenterHeartbeat();
         broadcastMediaSync(mediaId, false, vid.currentTime || 0);
       }
     }
   } else if (kind === 'youtube') {
-    const ifr = document.getElementById('ppt-yt-' + mediaId);
-    if (!ifr) return;
+    const entry = ytPlayers[mediaId];
+    if (!entry || !entry.ready || !entry.player) {
+      showPptToast('YouTube 플레이어 로딩 중입니다. 1초 뒤 다시 눌러주세요.');
+      return;
+    }
     if (cmd === 'play') {
-      sendYtCommand(ifr, 'playVideo');
-      broadcastMediaSync(mediaId, true, 0);
-      showPptToast('▶ YouTube 전체 화면 동시 재생 신호 전송');
+      entry.player.playVideo();
+      broadcastMediaSync(mediaId, true, entry.player.getCurrentTime() || 0);
+      startPresenterHeartbeat(mediaId, 'youtube');
+      showPptToast('▶ YouTube 전체 화면 동시 재생 시작');
     } else if (cmd === 'pause') {
-      sendYtCommand(ifr, 'pauseVideo');
-      broadcastMediaSync(mediaId, false, 0);
+      entry.player.pauseVideo();
+      stopPresenterHeartbeat();
+      broadcastMediaSync(mediaId, false, entry.player.getCurrentTime() || 0);
     } else if (cmd === 'restart') {
-      sendYtCommand(ifr, 'seekTo', [0, true]);
-      sendYtCommand(ifr, 'playVideo');
+      entry.player.seekTo(0, true);
+      entry.player.playVideo();
       broadcastMediaSync(mediaId, true, 0);
+      startPresenterHeartbeat(mediaId, 'youtube');
     }
   }
 }
 
-function unmuteVideoOverlay(mediaId) {
-  const vid = document.getElementById('ppt-vid-' + mediaId);
+function unmuteVideoOverlay(mediaId, kind = 'video') {
+  userHasInteracted = true;
   const pill = document.getElementById('unmute-pill-' + mediaId);
-  if (vid) {
-    vid.muted = false;
-    vid.volume = 1.0;
-    if (vid.paused) vid.play().catch(() => {});
+  if (kind === 'youtube') {
+    const entry = ytPlayers[mediaId];
+    if (entry && entry.ready && entry.player) {
+      try {
+        entry.player.unMute();
+        entry.player.setVolume(100);
+        if (entry.player.getPlayerState() !== window.YT.PlayerState.PLAYING) {
+          entry.player.playVideo();
+        }
+      } catch (e) {}
+    }
+  } else {
+    const vid = document.getElementById('ppt-vid-' + mediaId);
+    if (vid) {
+      vid.muted = false;
+      vid.volume = 1.0;
+      if (vid.paused) vid.play().catch(() => {});
+    }
   }
   if (pill) pill.style.display = 'none';
+}
+
+function applyYouTubeRemoteState(mediaId, ms, serverNow) {
+  const entry = ytPlayers[mediaId];
+  if (!entry) return;
+  if (!entry.ready || !entry.player) {
+    entry.pendingState = { ms, serverNow };
+    return;
+  }
+  const seq = Number(ms.seq || 0);
+  const elapsed = ms.playing && serverNow && ms.updated_at ? Math.max(0, serverNow - ms.updated_at) : 0;
+  const targetTime = Math.max(0, Number(ms.time || 0) + elapsed);
+  const curState = (() => { try { return entry.player.getPlayerState(); } catch (e) { return -1; } })();
+  const curTime = (() => { try { return Number(entry.player.getCurrentTime() || 0); } catch (e) { return 0; } })();
+
+  setSyncLiveBadge(mediaId, `🔴 진행자 [${ms.actor || currentPresenter}] 동기 재생 중`, !!ms.playing);
+
+  if (ms.playing) {
+    const isPlayingOrBuf = (curState === window.YT.PlayerState.PLAYING || curState === window.YT.PlayerState.BUFFERING);
+    const needSeek = (seq !== entry.lastSeq && Math.abs(curTime - targetTime) > 1.8) || Math.abs(curTime - targetTime) > 2.5;
+    if (needSeek) {
+      entry.remoteApplyUntil = Date.now() + 1400;
+      try { entry.player.seekTo(targetTime, true); } catch (e) {}
+    }
+    if (!isPlayingOrBuf && !entry.playInFlight) {
+      entry.playInFlight = true;
+      entry.remoteApplyUntil = Date.now() + 1600;
+      try {
+        if (!userHasInteracted) {
+          entry.player.mute();
+          const pill = document.getElementById('unmute-pill-' + mediaId);
+          if (pill) pill.style.display = 'inline-block';
+        }
+        entry.player.playVideo();
+      } catch (e) {}
+      setTimeout(() => {
+        entry.playInFlight = false;
+        try {
+          const stNow = entry.player.getPlayerState();
+          if (stNow !== window.YT.PlayerState.PLAYING && stNow !== window.YT.PlayerState.BUFFERING) {
+            entry.remoteApplyUntil = Date.now() + 1400;
+            entry.player.mute();
+            entry.player.playVideo();
+            const pill = document.getElementById('unmute-pill-' + mediaId);
+            if (pill) pill.style.display = 'inline-block';
+          }
+        } catch (e) {}
+      }, 750);
+    }
+  } else {
+    if (curState === window.YT.PlayerState.PLAYING || curState === window.YT.PlayerState.BUFFERING) {
+      entry.remoteApplyUntil = Date.now() + 900;
+      try { entry.player.pauseVideo(); } catch (e) {}
+    }
+  }
+  entry.lastSeq = seq;
 }
 
 function applyRemoteMediaState(ms, serverNow) {
   if (!ms || Number(ms.slide) !== Number(currentSlide) || !ms.media_id) return;
   if (!isSyncOn && !isGuestCastMode) return;
+  // 본인이 방금 보낸 신호(같은 탭 cid)는 자기 에코 무시 — 단, 같은 PC의 다른 탭/ZEP 수신창은 cid가 다르므로 완벽 동기화!
+  if (ms.sender_cid && ms.sender_cid === clientId) return;
   if (Date.now() < localMediaLockUntil && !isGuestCastMode) return;
 
   const vid = document.getElementById('ppt-vid-' + ms.media_id);
   if (vid) {
     const elapsed = ms.playing && serverNow && ms.updated_at ? Math.max(0, serverNow - ms.updated_at) : 0;
     const targetTime = Math.max(0, Number(ms.time || 0) + elapsed);
-    applyingRemoteMedia = true;
-    try {
-      if (vid.readyState >= 1) {
-        const dur = isFinite(vid.duration) && vid.duration > 0 ? vid.duration : targetTime;
-        const clamped = Math.min(targetTime, Math.max(0, dur - 0.1));
-        if (Math.abs((vid.currentTime || 0) - clamped) > 1.2) {
-          vid.currentTime = clamped;
+    setSyncLiveBadge(ms.media_id, `🔴 진행자 [${ms.actor || currentPresenter}] 동기 재생 중`, !!ms.playing);
+
+    const seekIfNeeded = () => {
+      if (vid.readyState < 1) return;
+      const dur = isFinite(vid.duration) && vid.duration > 0 ? vid.duration : targetTime;
+      const clamped = Math.min(targetTime, Math.max(0, dur - 0.1));
+      const nowMs = Date.now();
+      const threshold = ms.playing ? 1.4 : 0.6;
+      if (Math.abs((vid.currentTime || 0) - clamped) > threshold && (nowMs - (vid._lastSeekAt || 0) > 1200)) {
+        vid._lastSeekAt = nowMs;
+        vid._remoteApplyUntil = nowMs + 700;
+        vid.currentTime = clamped;
+      }
+    };
+
+    if (vid.readyState >= 1) {
+      seekIfNeeded();
+    } else if (!vid._pendingMetaSeek) {
+      vid._pendingMetaSeek = true;
+      vid.addEventListener('loadedmetadata', () => {
+        vid._pendingMetaSeek = false;
+        seekIfNeeded();
+      }, { once: true });
+    }
+
+    if (ms.playing) {
+      if (vid.paused && !vid._playInFlight) {
+        vid._playInFlight = true;
+        vid._remoteApplyUntil = Date.now() + 1000;
+        // 사용자가 아직 페이지를 클릭하지 않은 수신자/ZEP 화면은 브라우저 자동재생 정책상 즉시 음소거 재생으로 100% 성공 보장
+        if (!userHasInteracted) {
+          vid.muted = true;
+          const pill = document.getElementById('unmute-pill-' + ms.media_id);
+          if (pill) pill.style.display = 'inline-block';
+        }
+        const p = vid.play();
+        if (p && typeof p.then === 'function') {
+          p.catch(() => {
+            vid.muted = true;
+            const pill = document.getElementById('unmute-pill-' + ms.media_id);
+            if (pill) pill.style.display = 'inline-block';
+            vid._remoteApplyUntil = Date.now() + 1000;
+            return vid.play().catch(() => {});
+          }).finally(() => {
+            vid._playInFlight = false;
+          });
+        } else {
+          vid._playInFlight = false;
         }
       }
-      if (ms.playing) {
-        if (vid.paused) {
-          const p = vid.play();
-          if (p && typeof p.catch === 'function') {
-            p.catch(() => {
-              // 브라우저 자동재생 정책으로 소리 있는 재생이 막힌 경우 음소거 후 재생 + 소리 켜기 버튼 표시
-              vid.muted = true;
-              vid.play().catch(() => {});
-              const pill = document.getElementById('unmute-pill-' + ms.media_id);
-              if (pill) pill.style.display = 'inline-block';
-            });
-          }
-        }
-      } else if (!vid.paused) {
-        vid.pause();
-      }
-    } finally {
-      setTimeout(() => { applyingRemoteMedia = false; }, 180);
+    } else if (!vid.paused) {
+      vid._remoteApplyUntil = Date.now() + 600;
+      vid.pause();
     }
     return;
   }
 
-  const ifr = document.getElementById('ppt-yt-' + ms.media_id);
-  if (ifr && ms.updated_at) {
-    const stamp = `${ms.media_id}:${ms.playing}:${ms.updated_at}`;
-    if (stamp !== lastYtSyncStamp) {
-      lastYtSyncStamp = stamp;
-      if (ms.playing) {
-        if (isGuestCastMode) sendYtCommand(ifr, 'mute');
-        if (ms.time && ms.time > 0) sendYtCommand(ifr, 'seekTo', [Math.floor(ms.time), true]);
-        sendYtCommand(ifr, 'playVideo');
-      } else {
-        sendYtCommand(ifr, 'pauseVideo');
-      }
-    }
+  if (ytPlayers[ms.media_id]) {
+    applyYouTubeRemoteState(ms.media_id, ms, serverNow);
   }
+}
+
+function mountYouTubePlayer(m) {
+  const entry = {
+    player: null,
+    ready: false,
+    pendingState: null,
+    remoteApplyUntil: 0,
+    playInFlight: false,
+    lastSeq: -1,
+  };
+  ytPlayers[m.id] = entry;
+  ensureYtApi(() => {
+    const hostEl = document.getElementById('ppt-yt-host-' + m.id);
+    if (!hostEl || !ytPlayers[m.id]) return;
+    entry.player = new window.YT.Player(hostEl.id, {
+      width: '100%',
+      height: '100%',
+      videoId: m.youtube_id,
+      playerVars: {
+        autoplay: 0,
+        rel: 0,
+        modestbranding: 1,
+        playsinline: 1,
+        enablejsapi: 1,
+        controls: isGuestCastMode ? 0 : 1,
+        origin: location.origin,
+      },
+      events: {
+        onReady: () => {
+          entry.ready = true;
+          if (entry.pendingState) {
+            const ps = entry.pendingState;
+            entry.pendingState = null;
+            applyYouTubeRemoteState(m.id, ps.ms, ps.serverNow);
+          }
+        },
+        onStateChange: (ev) => {
+          if (Date.now() < entry.remoteApplyUntil) return;
+          const st = ev.data;
+          if (st === window.YT.PlayerState.PLAYING) {
+            userHasInteracted = true;
+            if (canControlNow()) {
+              const t = (() => { try { return entry.player.getCurrentTime() || 0; } catch (e) { return 0; } })();
+              broadcastMediaSync(m.id, true, t);
+              startPresenterHeartbeat(m.id, 'youtube');
+            } else if (!isGuestCastMode) {
+              showPptToast(`현재 진행자는 [${currentPresenter}] 입니다. 내 재생을 전체 공유하려면 [🎤 진행자 선택]을 눌러주세요.`, true);
+            }
+          } else if (st === window.YT.PlayerState.PAUSED) {
+            stopPresenterHeartbeat();
+            if (canControlNow()) {
+              const t = (() => { try { return entry.player.getCurrentTime() || 0; } catch (e) { return 0; } })();
+              broadcastMediaSync(m.id, false, t);
+            }
+          } else if (st === window.YT.PlayerState.ENDED) {
+            stopPresenterHeartbeat();
+            if (canControlNow()) {
+              const t = (() => { try { return entry.player.getDuration() || 0; } catch (e) { return 0; } })();
+              broadcastMediaSync(m.id, false, t);
+            }
+          }
+        }
+      }
+    });
+  });
 }
 
 // 슬라이드 렌더링 함수 (실제 PPTX 레이아웃 좌표에 동영상 오버레이 지원)
 function renderSlide(idx) {
   if (idx < 1 || idx > totalSlides) return;
   currentSlide = idx;
-  lastYtSyncStamp = '';
+  destroyYtPlayers();
 
   const curNumEl = document.getElementById('cur-slide-num');
   const totalNumEl = document.getElementById('total-slide-num');
@@ -1073,23 +1340,24 @@ function renderSlide(idx) {
     const slideMedia = (deckMedia || []).filter(m => Number(m.slide) === Number(idx));
     const noteEl = document.getElementById('speaker-note');
     if (noteEl) {
-      const mHint = slideMedia.length > 0 ? ` · 🎬 동영상 ${slideMedia.length}개 포함 (P키 또는 ▶ 클릭으로 전체 동기 재생)` : '';
+      const mHint = slideMedia.length > 0 ? ` · 🎬 동영상 ${slideMedia.length}개 포함 (진행자 재생 시 모든 화면 실시간 동기화 · P키)` : '';
       noteEl.innerText = `슬라이드 ${idx} / ${totalSlides} · 자료: ${activeDeckName}${mHint}`;
     }
 
     const mediaOverlaysHtml = slideMedia.map(m => {
       const boxStyle = `left:${m.left}%; top:${m.top}%; width:${m.width}%; height:${m.height}%;`;
       if (m.kind === 'youtube' && m.youtube_id) {
-        const ytSrc = `https://www.youtube.com/embed/${encodeURIComponent(m.youtube_id)}?enablejsapi=1&rel=0&modestbranding=1&playsinline=1&origin=${encodeURIComponent(location.origin)}`;
         return `
           <div class="slide-media-box" style="${boxStyle}" onclick="event.stopPropagation()" ondblclick="event.stopPropagation()">
-            <iframe id="ppt-yt-${m.id}" data-media-id="${m.id}" src="${ytSrc}" allow="autoplay; fullscreen; encrypted-media; picture-in-picture" allowfullscreen></iframe>
+            <div id="ppt-yt-host-${m.id}" style="width:100%; height:100%;"></div>
+            <div class="sync-live-pill" id="sync-live-${m.id}"></div>
             <div class="media-sync-bar">
               <span class="m-tag">🎬 YouTube</span>
               <button type="button" onclick="controlSlideMedia('${m.id}','youtube','play')" title="ZEP·참가자 화면 동시 재생">▶ 동기재생</button>
               <button type="button" onclick="controlSlideMedia('${m.id}','youtube','pause')" title="전체 일시정지">⏸ 정지</button>
               <button type="button" onclick="controlSlideMedia('${m.id}','youtube','restart')" title="처음부터 재생">↺</button>
             </div>
+            <button type="button" class="unmute-pill" id="unmute-pill-${m.id}" onclick="unmuteVideoOverlay('${m.id}','youtube')">🔊 소리 켜기 (동기 재생 중)</button>
           </div>
         `;
       }
@@ -1097,13 +1365,14 @@ function renderSlide(idx) {
       const posterAttr = m.poster ? `poster="${m.poster}"` : '';
       return `
         <div class="slide-media-box" style="${boxStyle}" onclick="event.stopPropagation()" ondblclick="event.stopPropagation()">
-          <video id="ppt-vid-${m.id}" data-media-id="${m.id}" src="${m.src}" ${posterAttr} playsinline preload="metadata" ${ctrlAttr}></video>
+          <video id="ppt-vid-${m.id}" data-media-id="${m.id}" src="${m.src}" ${posterAttr} playsinline preload="auto" ${ctrlAttr}></video>
+          <div class="sync-live-pill" id="sync-live-${m.id}"></div>
           <div class="media-sync-bar">
             <span class="m-tag">🎬 PPTX 동영상</span>
             <button type="button" onclick="controlSlideMedia('${m.id}','video','toggle')" title="진행자 재생/정지 동기화 (P)">▶/⏸ 동기화</button>
             <button type="button" onclick="controlSlideMedia('${m.id}','video','restart')" title="처음부터 재생">↺</button>
           </div>
-          <button type="button" class="unmute-pill" id="unmute-pill-${m.id}" onclick="unmuteVideoOverlay('${m.id}')">🔊 소리 켜기</button>
+          <button type="button" class="unmute-pill" id="unmute-pill-${m.id}" onclick="unmuteVideoOverlay('${m.id}','video')">🔊 소리 켜기 (동기 재생 중)</button>
         </div>
       `;
     }).join('');
@@ -1118,30 +1387,48 @@ function renderSlide(idx) {
     `;
     fitSlideStage();
 
-    // <video> 요소에 진행자 동기화 이벤트 바인딩
+    // <video> 및 YouTube 플레이어 진행자 동기화 바인딩
     slideMedia.forEach(m => {
+      if (m.kind === 'youtube' && m.youtube_id) {
+        mountYouTubePlayer(m);
+        return;
+      }
       if (m.kind !== 'video') return;
       const vid = document.getElementById('ppt-vid-' + m.id);
       if (!vid) return;
-      let lastSyncSent = 0;
+      let lastSeekSent = 0;
       vid.addEventListener('play', () => {
-        if (applyingRemoteMedia) return;
-        broadcastMediaSync(m.id, true, vid.currentTime || 0);
+        if (Date.now() < (vid._remoteApplyUntil || 0)) return;
+        userHasInteracted = true;
+        if (canControlNow()) {
+          broadcastMediaSync(m.id, true, vid.currentTime || 0);
+          startPresenterHeartbeat(m.id, 'video');
+        } else if (!isGuestCastMode) {
+          showPptToast(`현재 진행자는 [${currentPresenter}] 입니다. 내 재생을 전체 공유하려면 [🎤 진행자 선택]을 눌러주세요.`, true);
+        }
       });
       vid.addEventListener('pause', () => {
-        if (applyingRemoteMedia || vid.ended) return;
-        broadcastMediaSync(m.id, false, vid.currentTime || 0);
+        if (Date.now() < (vid._remoteApplyUntil || 0) || vid.ended) return;
+        stopPresenterHeartbeat();
+        if (canControlNow()) {
+          broadcastMediaSync(m.id, false, vid.currentTime || 0);
+        }
       });
       vid.addEventListener('seeked', () => {
-        if (applyingRemoteMedia) return;
+        if (Date.now() < (vid._remoteApplyUntil || 0)) return;
         const now = Date.now();
-        if (now - lastSyncSent < 250) return;
-        lastSyncSent = now;
-        broadcastMediaSync(m.id, !vid.paused, vid.currentTime || 0);
+        if (now - lastSeekSent < 250) return;
+        lastSeekSent = now;
+        if (canControlNow()) {
+          broadcastMediaSync(m.id, !vid.paused, vid.currentTime || 0, true);
+        }
       });
       vid.addEventListener('ended', () => {
-        if (applyingRemoteMedia) return;
-        broadcastMediaSync(m.id, false, vid.duration || vid.currentTime || 0);
+        stopPresenterHeartbeat();
+        if (Date.now() < (vid._remoteApplyUntil || 0)) return;
+        if (canControlNow()) {
+          broadcastMediaSync(m.id, false, vid.duration || vid.currentTime || 0, true);
+        }
       });
     });
   } else {

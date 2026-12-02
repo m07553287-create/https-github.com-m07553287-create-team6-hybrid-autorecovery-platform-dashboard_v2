@@ -388,6 +388,8 @@ def default_media_state(slide=1):
         "time": 0.0,
         "updated_at": 0.0,
         "actor": "",
+        "sender_cid": "",
+        "seq": 0,
     }
 
 
@@ -516,6 +518,22 @@ def convert_pdf_to_pngs(pdf_path: str, deck_path: str, deck_id: str, ver: int = 
     return [f"/uploads/decks/{deck_id}/{f}{suffix}" for f in pngs]
 
 
+def _patch_odp_korean_layout(odp_in: str, odp_out: str) -> None:
+    """LibreOffice가 PPTX 임포트 시 자동 삽입하는 한영 자간(ideograph-alpha) 및 중국어(SC) 폴백을 제거해
+    PowerPoint/Canva 원본과 동일한 줄바꿈·레이아웃을 유지한다."""
+    with zipfile.ZipFile(odp_in, "r") as zin, zipfile.ZipFile(odp_out, "w", zipfile.ZIP_DEFLATED) as zout:
+        for item in zin.infolist():
+            data = zin.read(item.filename)
+            if item.filename in ("styles.xml", "content.xml"):
+                txt = data.decode("utf-8")
+                txt = txt.replace('style:text-autospace="ideograph-alpha"', 'style:text-autospace="none"')
+                txt = txt.replace("Noto Sans CJK SC", "Noto Sans CJK KR")
+                txt = txt.replace('style:language-asian="zh"', 'style:language-asian="ko"')
+                txt = txt.replace('style:country-asian="CN"', 'style:country-asian="KR"')
+                data = txt.encode("utf-8")
+            zout.writestr(item, data)
+
+
 def convert_pptx_to_pdf(pptx_path: str, deck_path: str) -> str:
     soffice = find_soffice()
     if not soffice:
@@ -523,32 +541,74 @@ def convert_pptx_to_pdf(pptx_path: str, deck_path: str) -> str:
     profile_dir = os.path.join(deck_path, ".lo_profile")
     shutil.rmtree(profile_dir, ignore_errors=True)
     os.makedirs(profile_dir, exist_ok=True)
-    # 기존 source.pdf 제거
-    old_pdf = os.path.join(deck_path, "source.pdf")
-    if os.path.isfile(old_pdf):
-        try:
-            os.remove(old_pdf)
-        except Exception:
-            pass
-    cmd = [
-        soffice,
-        "--headless",
-        "--nologo",
-        "--nodefault",
-        "--norestore",
-        f"-env:UserInstallation=file://{profile_dir}",
-        "--convert-to", "pdf",
-        "--outdir", deck_path,
-        pptx_path,
-    ]
-    res = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=240)
-    shutil.rmtree(profile_dir, ignore_errors=True)
-    if res.returncode != 0:
-        raise RuntimeError(f"PPTX→PDF 변환 실패: {res.stderr.decode('utf-8', errors='ignore')[:240]}")
-    pdfs = [f for f in os.listdir(deck_path) if f.lower().endswith(".pdf")]
-    if not pdfs:
-        raise RuntimeError("PPTX 변환 결과 PDF가 생성되지 않았습니다.")
-    return os.path.join(deck_path, pdfs[0])
+    # 기존 임시 PDF/ODP 제거
+    for old_name in ("source.pdf", "source.odp", "source_fixed.odp", "source_fixed.pdf"):
+        old_p = os.path.join(deck_path, old_name)
+        if os.path.isfile(old_p):
+            try:
+                os.remove(old_p)
+            except Exception:
+                pass
+    try:
+        # 1단계: PPTX → ODP 변환 후 한영 자동자간(ideograph-alpha)·CJK SC 폴백 보정
+        convert_src = pptx_path
+        if pptx_path.lower().endswith(".pptx"):
+            cmd_odp = [
+                soffice,
+                "--headless",
+                "--nologo",
+                "--nodefault",
+                "--norestore",
+                f"-env:UserInstallation=file://{profile_dir}",
+                "--convert-to", "odp",
+                "--outdir", deck_path,
+                pptx_path,
+            ]
+            res_odp = subprocess.run(cmd_odp, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=240)
+            odp_raw = os.path.join(deck_path, os.path.splitext(os.path.basename(pptx_path))[0] + ".odp")
+            if res_odp.returncode == 0 and os.path.isfile(odp_raw):
+                odp_fixed = os.path.join(deck_path, "source_fixed.odp")
+                _patch_odp_korean_layout(odp_raw, odp_fixed)
+                try:
+                    os.remove(odp_raw)
+                except Exception:
+                    pass
+                convert_src = odp_fixed
+
+        # 2단계: 보정된 ODP(또는 PPT) → PDF 변환
+        cmd_pdf = [
+            soffice,
+            "--headless",
+            "--nologo",
+            "--nodefault",
+            "--norestore",
+            f"-env:UserInstallation=file://{profile_dir}",
+            "--convert-to", "pdf",
+            "--outdir", deck_path,
+            convert_src,
+        ]
+        res = subprocess.run(cmd_pdf, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=240)
+        if res.returncode != 0:
+            raise RuntimeError(f"PPTX→PDF 변환 실패: {res.stderr.decode('utf-8', errors='ignore')[:240]}")
+
+        # 임시 ODP 정리
+        odp_fixed_p = os.path.join(deck_path, "source_fixed.odp")
+        if os.path.isfile(odp_fixed_p):
+            try:
+                os.remove(odp_fixed_p)
+            except Exception:
+                pass
+
+        pdfs = [f for f in os.listdir(deck_path) if f.lower().endswith(".pdf") and f != "override_bg.pdf"]
+        if not pdfs:
+            raise RuntimeError("PPTX 변환 결과 PDF가 생성되지 않았습니다.")
+        final_pdf = os.path.join(deck_path, "source.pdf")
+        gen_pdf = os.path.join(deck_path, pdfs[0])
+        if gen_pdf != final_pdf:
+            os.replace(gen_pdf, final_pdf)
+        return final_pdf
+    finally:
+        shutil.rmtree(profile_dir, ignore_errors=True)
 
 
 def reprocess_pptx_deck(deck_id: str, re_render_slides: bool = True) -> dict:
@@ -773,6 +833,7 @@ class PptHandler(BaseHTTPRequestHandler):
                             }, status=403)
                             return
                         now_t = time.time()
+                        prev_seq = int((ppt_state.get("media_state") or {}).get("seq") or 0)
                         ppt_state["media_state"] = {
                             "slide": int(data.get("slide") or ppt_state["current_slide"]),
                             "media_id": str(data.get("media_id") or "")[:64],
@@ -780,6 +841,8 @@ class PptHandler(BaseHTTPRequestHandler):
                             "time": max(0.0, float(data.get("time") or 0.0)),
                             "updated_at": now_t,
                             "actor": actor or ppt_state.get("presenter", ""),
+                            "sender_cid": str(data.get("cid") or "")[:48],
+                            "seq": prev_seq + 1,
                         }
                         ppt_state["last_updated"] = now_t
                     elif act == "take_presenter":
