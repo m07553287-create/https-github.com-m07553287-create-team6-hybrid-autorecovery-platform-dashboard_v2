@@ -1722,7 +1722,7 @@ def render_collab_hub_html(
         g_st_opts.append(f'<option value="{esc(k)}"{sel}>연계 목표를 [{esc(label)}] 상태로 변경</option>')
 
     feed_rows: list[str] = []
-    for item in shares[:20]:
+    for item in shares[:60]:
         ak_txt = f" ({esc(item['access_key'])})" if item.get("access_key") else ""
         dc_txt = " · Discord 발송됨" if item.get("discord_sent") else ""
         g_badge = f' <span class="tag tag-target">목표 #{item["goal_id"]}</span>' if item.get("goal_id") else ""

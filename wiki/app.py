@@ -525,7 +525,7 @@ def create_app(redis_client=None):
         dc_ok = bool(os.environ.get("FIGTEAM_DISCORD_WEBHOOK_URL", "").strip())
         if s:
             goals = collab.list_goals(r, s.team_id, limit=50)
-            shares = collab.list_shares(r, s.team_id, limit=15)
+            shares = collab.list_shares(r, s.team_id, limit=60)
             changes = docs.list_changes(r, s, limit=8)
             discord_items = collab.list_discord_inbox(r, s.team_id, limit=40)
             fg = collab._parse_optional_int(prefill.get("goal_id"))
