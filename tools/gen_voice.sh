@@ -9,7 +9,7 @@ src = json.load(open('content/voice/os_demo.json', encoding='utf-8'))
 out = 'public/term/voice/os_demo'; os.makedirs(out, exist_ok=True)
 seg = src['segments']; bad = 0
 for i, s in enumerate(seg, 1):
-    slot = (seg[i]['at'] if i < len(seg) else 120) - s['at']
+    slot = (seg[i]['at'] if i < len(seg) else src.get('total', 120)) - s['at']
     with tempfile.TemporaryDirectory() as td:
         a = os.path.join(td, 'v.aiff')
         subprocess.run(['say', '-v', src.get('voice', 'Yuna'), '-o', a, s['text']], check=True)

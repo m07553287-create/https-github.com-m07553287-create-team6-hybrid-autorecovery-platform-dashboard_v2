@@ -1666,7 +1666,11 @@
     .os-btn:disabled { opacity: .55; cursor: default; }
     .os-btn-go { background: var(--os-teal); border-color: var(--os-teal); color: #04212a; font-weight: 700; }
     .os-chips { display: grid; grid-template-columns: repeat(4, 1fr); gap: 1px; background: var(--os-line); border: 1px solid var(--os-line); border-radius: 6px; overflow: hidden; }
-    .os-chip { background: #101c30; padding: 6px 12px; display: flex; gap: 10px; align-items: baseline; color: var(--os-sub); font-size: 13px; }
+    .os-chip { background: #101c30; padding: 7px 12px; display: flex; flex-direction: column; gap: 3px; color: var(--os-sub); font-size: 13px; transition: background .3s; }
+    .os-chip-h { display: flex; gap: 10px; align-items: baseline; }
+    .os-chip-f { font-size: 15px; font-weight: 700; color: #6f84a3; letter-spacing: -0.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; transition: color .3s; }
+    .os-chip.on .os-chip-f { color: #7fe3ea; }
+    .os-chip.done .os-chip-f { color: #c7d4e6; }
     .os-chip b { font-weight: 600; }
     .os-chip-t { font-variant-numeric: tabular-nums; font-size: 12px; }
     .os-chip.on { background: #0f3340; color: var(--os-ink); box-shadow: inset 0 -2px 0 var(--os-teal); }
@@ -1694,6 +1698,13 @@
     .os-l.dash { stroke-dasharray: 5 4; }
     .os-live { fill: #475569; } .os-live.up { fill: #4ade80; } .os-live.down { fill: #f87171; }
     @keyframes os-flow { to { stroke-dashoffset: -14; } }
+    /* 단계 진행 중: 해당 단계 요소만 밝히고 나머지는 흐리게 */
+    .os-topo .os-n, .os-topo .os-net, .os-topo .os-l, .os-topo .os-host { transition: opacity .4s, stroke .3s, fill .3s; }
+    .os-topo.focus .os-n:not(.on), .os-topo.focus .os-net:not(.on), .os-topo.focus .os-l:not(.on), .os-topo.focus .os-host:not(.on) { opacity: .32; }
+    .os-host rect { fill: #111f35; stroke: #26364f; }
+    .os-host.on > rect { stroke: #19b8c4; fill: rgba(25, 184, 196, .08); }
+    .os-node rect { fill: #15223a; stroke: #2c3d58; }
+    .os-pkt { fill: #7fe3ea; filter: drop-shadow(0 0 6px #19b8c4); }
 
     .os-status { background: #0d1626; border: 1px solid #26364f; border-radius: 8px; padding: 10px 12px; overflow: auto; display: flex; flex-direction: column; gap: 6px; }
     .os-status header { display: flex; justify-content: space-between; align-items: baseline; color: #8fa3bf; font-size: 12px; }
@@ -4122,41 +4133,34 @@
       timeline: true,
       layout: 'h',
       label: 'OpenStack 시연',
-      title: '온프레미스 OpenStack 시연 — 요청이 파드에 닿기까지',
-      total: 120,
+      title: '온프레미스 OpenStack 1분 시연 — 터널 · 격리 · 끝단',
+      total: 60,
       slots: ['kt-edge', 'controller'],
       // 음성: /term/voice/os_demo/nNN.m4a 를 이 시각(초)에 재생. 원고 content/voice/os_demo.json → tools/gen_voice.sh
-      voice: [0, 9, 18, 24, 35, 45, 55, 60, 70, 80, 88, 100, 105, 110],
+      voice: [0, 9, 17, 30, 40, 47],
+      // fact = 단계 카드에 크게 보이는 한 줄(실측으로 확인하는 사실). hot = 구조도에서 밝힐 요소.
       steps: [
-        { name: 'WireGuard 터널', at: 0, hot: ['user', 'edge', 'wg', 's1'] },
-        { name: '3개 망 분리', at: 35, hot: ['ext', 'rt-edge', 'rt-data', 'rt-wiki', 'net-app', 'net-data', 'net-wiki', 'cp1', 'w1', 'db', 'wiki'] },
-        { name: 'DB 격리 확인', at: 70, hot: ['net-data', 'db', 'sg', 'app-db', 'rt-data'] },
-        { name: '끝단 연결', at: 100, hot: ['user', 'edge', 'wg', 's1', 'ext', 'rt-edge', 'net-app', 'cp1', 'w1', 'pods', 'app-db', 'net-data', 'db'] }
+        { name: '터널', at: 0, fact: '공인 IP 0 → s1이 먼저 WireGuard', hot: ['user', 'edge', 'wg', 's1', 'host'] },
+        { name: '격리', at: 17, fact: 'FIP 1 (cp1) · DB 외부 IP 0 · 3306 3곳', hot: ['ext', 'rt-edge', 'rt-data', 'rt-wiki', 'net-app', 'net-data', 'net-wiki', 'cp1', 'db', 'sg', 'app-db'] },
+        { name: '끝단', at: 40, fact: '사용자 요청 → 파드 응답', hot: ['user', 'edge', 'wg', 's1', 'ext', 'rt-edge', 'net-app', 'cp1', 'w1', 'pods', 'pkt'] },
+        { name: '한눈에', at: 52, fact: '노트북 1대 → OpenStack → 파드', hot: ['user', 'edge', 'wg', 's1', 'ext', 'rt-edge', 'rt-data', 'rt-wiki', 'net-app', 'net-data', 'net-wiki', 'cp1', 'w1', 'pods', 'db', 'wiki', 'sg', 'app-db', 'host'] }
       ],
       events: [
-        { at: 0, cap: '온프렘 노트북은 공유기 뒤에 있어 공인 IP가 없습니다. 밖에서 들어올 길이 없습니다.' },
-        { at: 3, t: 'kt-edge', title: 'KT Edge · WireGuard 피어와 핸드셰이크', cmd: "wg show wg0 | grep -E 'peer|endpoint|allowed ips|latest handshake' | head -12" },
-        { at: 9, cap: '그래서 온프렘 s1(10.200.0.2)이 KT Edge(10.200.0.1)로 먼저 WireGuard 터널을 엽니다.' },
-        { at: 12, t: 'kt-edge', title: 'KT Edge → 온프렘 s1 터널 응답', cmd: "ping -c 4 -i 0.4 -W 2 10.200.0.2 | tail -2" },
-        { at: 18, t: 'controller', title: 'OpenStack 컨트롤러 · 하이퍼바이저', cmd: "source /root/keystonerc_admin && openstack hypervisor list -c 'Hypervisor Hostname' -c State -c 'Host IP' || echo '[확인 필요] openstack CLI'" },
-        { at: 24, cap: '아래 실시간 상태: 노트북 한 대 위에서 컨트롤러와 compute 3대가 지금 돌고 있습니다.' },
+        { at: 0, cap: '온프렘 노트북엔 공인 IP가 없습니다. s1(10.200.0.2)이 KT Edge(10.200.0.1)로 먼저 WireGuard 터널을 엽니다.' },
+        { at: 2, t: 'kt-edge', title: 'KT Edge → 온프렘 s1 터널 응답', cmd: "ping -c 4 -i 0.4 -W 2 10.200.0.2 | tail -2" },
+        { at: 9, cap: '노트북 한 대(VMware) 위에서 OpenStack 컨트롤러와 compute 3대가 지금 돌고 있습니다.' },
+        { at: 10, t: 'controller', title: 'OpenStack 하이퍼바이저 — 노트북 한 대 위 compute', cmd: "source /root/keystonerc_admin && openstack hypervisor list -c 'Hypervisor Hostname' -c State -c 'Host IP' || echo '[확인 필요] openstack CLI'" },
 
-        { at: 35, cap: 'OpenStack 안쪽은 앱망, DB망, 위키망 3개로 나뉩니다.' },
-        { at: 37, t: 'controller', title: 'Neutron(OVN) 서브넷 — 앱망·DB망·위키망', cmd: "openstack subnet list -c Name -c Subnet -c Gateway" },
-        { at: 45, cap: '라우터도 따로 둡니다. rt-edge는 앱망 출입, rt-data는 DB망 (SNAT 끔).' },
-        { at: 47, t: 'controller', title: '라우터별 외부 주소와 SNAT', cmd: "for r in rt-edge rt-data rt-wiki; do printf '%-8s ' $r; openstack router show $r -f value -c external_gateway_info 2>/dev/null | grep -oE \"ip_address['\\\"]: ['\\\"][0-9.]+|enable_snat['\\\"]: (True|False|true|false)\" | tr '\\n' ' '; echo; done" },
-        { at: 55, t: 'controller', title: '인스턴스와 주소 — FIP는 k8s-cp1에만', cmd: "openstack server list --all-projects -c Name -c Status -c Networks" },
-        { at: 60, cap: 'Floating IP는 k8s-cp1에만 있고, db-01은 DB망 주소 하나뿐입니다.' },
+        { at: 17, cap: '안쪽은 앱망 · DB망 · 위키망 3개. Floating IP는 k8s-cp1 하나, db-01은 외부 IP가 없습니다.' },
+        { at: 18, t: 'controller', title: '인스턴스와 주소 — FIP는 k8s-cp1에만', cmd: "openstack server list --all-projects -c Name -c Status -c Networks" },
+        { at: 30, cap: 'DB 3306은 앱망 · s1 · DR 세 곳만 허용합니다 (보안그룹 sg-db).' },
+        { at: 31, t: 'controller', title: 'sg-db 인바운드 규칙 — 3306 허용 대상', cmd: "source /root/keystonerc_figteam && openstack security group rule list sg-db --ingress -c 'IP Protocol' -c 'IP Range' -c 'Port Range' || echo '[확인 필요] sg-db'" },
 
-        { at: 70, cap: 'DB 격리 확인. db-01은 외부 IP가 없고, 보안그룹이 허용한 곳만 3306에 닿습니다.' },
-        { at: 72, t: 'controller', title: 'db-01 — 배치 노드와 주소', cmd: "openstack server show db-01 -f yaml -c name -c addresses -c OS-EXT-SRV-ATTR:host -c status || echo '[확인 필요] db-01'" },
-        { at: 80, t: 'controller', title: 'sg-db 인바운드 규칙', cmd: "source /root/keystonerc_figteam && openstack security group rule list sg-db --ingress -c 'IP Protocol' -c 'IP Range' -c 'Port Range' || echo '[확인 필요] sg-db'" },
-        { at: 88, cap: '쓰기는 앱망의 파드 MySQL이 맡고, 격리망의 db-01은 복제와 백업만 합니다.' },
-
-        { at: 100, cap: '마지막으로, 밖에서 들어온 요청이 터널과 망을 지나 파드까지 닿는지 확인합니다.' },
-        { at: 102, t: 'kt-edge', title: 'KT Edge → WireGuard → s1 VIP → 파드', cmd: "curl -s -m5 -o /dev/null -w 'VIP 10.10.1.100/healthz → HTTP %{http_code} (%{time_total}s)\\n' http://10.10.1.100/healthz" },
-        { at: 106, t: 'kt-edge', title: '방금 들어온 요청 (nginx access log)', cmd: "tail -3 /var/log/nginx/access.log | cut -c1-160" },
-        { at: 110, cap: '사용자 → Cloudflare → KT Edge → WireGuard → s1 → k8s-cp1 → 파드. 노트북 한 대 위의 OpenStack이 서비스합니다.' }
+        { at: 40, cap: '밖에서 보낸 요청이 터널과 망을 지나 파드까지 닿는지 확인합니다.' },
+        { at: 41, t: 'kt-edge', title: 'KT Edge → WireGuard → s1 VIP → 파드', cmd: "curl -s -m5 -o /dev/null -w 'VIP 10.10.1.100/healthz → HTTP %{http_code} (%{time_total}s)\\n' http://10.10.1.100/healthz" },
+        { at: 45, t: 'kt-edge', title: '방금 들어온 요청 (nginx access log)', cmd: "tail -3 /var/log/nginx/access.log | cut -c1-160" },
+        { at: 47, cap: '사용자 → Cloudflare → KT Edge → WireGuard → s1 → k8s-cp1 → 파드. 응답까지 확인했습니다.' },
+        { at: 52, cap: '한눈에: 노트북 1대(L0) → OpenStack 노드와 망 3개(L1) → 인스턴스와 파드(L2).' }
       ]
     };
 
@@ -4201,7 +4205,8 @@
       const sc = osSc();
       const chips = sc.steps.map((st, i) => {
         const cls = i < OS.step ? 'done' : (i === OS.step ? 'on' : '');
-        return '<div class="os-chip ' + cls + '"><span class="os-chip-t">' + osFmt(st.at) + '</span><b>' + (i + 1) + '. ' + cfgEsc(st.name) + '</b></div>';
+        return '<div class="os-chip ' + cls + '"><div class="os-chip-h"><span class="os-chip-t">' + osFmt(st.at) + '</span><b>' + (i + 1) + '. ' + cfgEsc(st.name) + '</b></div>' +
+          (st.fact ? '<div class="os-chip-f">' + cfgEsc(st.fact) + '</div>' : '') + '</div>';
       }).join('');
       return '<div id="cs-scenario-bar" class="os-bar">' +
         '<div class="os-bar-row">' +
@@ -4213,7 +4218,7 @@
             '<button type="button" class="os-btn" id="os-voice-btn" onclick="osToggleVoice()">' + (OS.voice ? '🔊 음성 끄기' : '🔈 음성 켜기') + '</button>' +
           '</div>' +
         '</div>' +
-        '<div class="os-chips">' + chips + '</div>' +
+        '<div class="os-chips" style="grid-template-columns: repeat(' + sc.steps.length + ', 1fr)">' + chips + '</div>' +
       '</div>';
     }
 
@@ -4261,28 +4266,41 @@
       const line = (k, d, cls) => '<path class="os-l' + h(k) + (cls ? ' ' + cls : '') + '" d="' + d + '"/>';
       const net = (k, y, name, cidr) => '<g class="os-net' + h(k) + '"><rect x="560" y="' + y + '" width="410" height="78" rx="10"/>' +
         '<text x="956" y="' + (y + 20) + '" text-anchor="end" class="t2">' + name + ' · ' + cidr + '</text></g>';
-      return '<svg id="os-topo" class="os-topo" viewBox="0 0 1000 340" role="img" aria-label="온프렘 OpenStack 네트워크 구조도">' +
-        '<text x="16" y="20" class="cap">밖</text><text x="300" y="20" class="cap">노트북 s1 (VMware) → OpenStack</text>' +
+      // 맨 아래 띠: L0 노트북 s1 → L1 노드 VM 4대 (생존 표시는 실측 상태)
+      const node = (id, x, name) => '<g class="os-node"><rect x="' + x + '" y="356" width="112" height="30" rx="6"/>' +
+        '<circle class="os-live ' + osAlive(id) + '" cx="' + (x + 14) + '" cy="371" r="4.5"/><text x="' + (x + 26) + '" y="376" class="t2">' + name + '</text></g>';
+      const host = '<g class="os-host' + h('host') + '"><rect x="290" y="344" width="696" height="52" rx="10"/>' +
+        '<text x="306" y="366" class="t1">s1 노트북 1대</text><text x="306" y="384" class="t2">Ubuntu 26.04 · VMware</text>' +
+        '<text x="440" y="376" class="t3">▸ 노드 VM</text>' +
+        node('controller', 500, 'controller') + node('compute1', 622, 'compute1') + node('compute3', 744, 'compute3') + node('compute4', 866, 'compute4') + '</g>';
+      // 끝단 단계: 요청 하나가 사용자 → 파드까지 실제 경로를 따라 이동
+      const pkt = hot.has('pkt') ? '<circle class="os-pkt" r="6"><animateMotion dur="2.6s" repeatCount="indefinite" ' +
+        'path="M130 96 L130 150 L130 178 L306 178 L440 170 L520 170 L520 87 L580 87 L906 87"/></circle>' : '';
+      return '<svg id="os-topo" class="os-topo' + (OS.step >= 0 ? ' focus' : '') + '" viewBox="0 0 1000 404" role="img" aria-label="온프렘 OpenStack 구조도: 사용자, KT Edge, WireGuard, s1, OpenStack 3개 망, 노드 VM">' +
+        '<text x="16" y="20" class="cap">밖 (퍼블릭)</text><text x="300" y="20" class="cap">OpenStack 안 — Neutron OVN 망 3개 · 인스턴스</text>' +
         '<rect class="os-zone" x="290" y="28" width="696" height="304" rx="12"/>' +
         net('net-app', 40, '앱망 figteam-net', '172.20.0.0/24') +
         net('net-data', 140, 'DB망 data-net', '10.10.2.0/24') +
         net('net-wiki', 240, '위키망 wiki-net', '10.10.4.0/24') +
-        line('wg', 'M200 170 L306 170', 'wg') + '<text x="212" y="160" class="t3' + h('wg') + '">WireGuard</text>' +
-        line('user', 'M100 120 L130 120 L130 150') +
+        line('wg', 'M200 178 L306 178', 'wg') + '<text x="210" y="168" class="t3' + h('wg') + '">WireGuard</text>' +
+        '<text x="210" y="198" class="t3' + h('wg') + '">s1 → Edge 발신</text>' +
+        line('user', 'M130 96 L130 150') +
         line('ext', 'M410 170 L440 170') +
         line('rt-edge', 'M500 170 L520 170 L520 79 L560 79') + line('rt-data', 'M520 170 L520 179 L560 179') + line('rt-wiki', 'M520 170 L520 279 L560 279') +
-        line('app-db', 'M655 108 L655 166', 'dash') + '<text x="663" y="134" class="t3' + h('app-db') + '">3306 허용 (sg-db)</text>' +
+        line('app-db', 'M655 108 L655 166', 'dash') + '<text x="663" y="134" class="t3' + h('app-db') + '">3306 허용 3곳 (sg-db)</text>' +
+        line('host', 'M358 198 L358 344', 'dash') +
         box('user', 16, 40, 168, 56, '사용자', 'Cloudflare 경유') +
         box('edge', 16, 150, 184, 56, 'KT Edge', 'nginx · 10.200.0.1', 'kt-edge') +
         box('s1', 306, 142, 104, 56, 's1 VIP', '10.10.1.100') +
         box('ext', 440, 142, 64, 56, 'ext', '.120') +
-        '<g class="os-n' + h('rt-edge') + h('rt-data') + h('rt-wiki') + ' mini"><text x="306" y="318" class="t3">라우터 rt-edge · rt-data · rt-wiki (Neutron OVN)</text></g>' +
-        box('cp1', 580, 66, 150, 42, 'k8s-cp1', '', 'k8s-cp1') + '<text x="590" y="103" class="t3' + h('cp1') + '">FIP .226 · :30080</text>' +
+        '<g class="os-n' + h('rt-edge') + h('rt-data') + h('rt-wiki') + ' mini"><text x="306" y="318" class="t3">라우터 rt-edge · rt-data(SNAT 끔) · rt-wiki</text></g>' +
+        box('cp1', 580, 66, 150, 42, 'k8s-cp1', '', 'k8s-cp1') + '<text x="590" y="103" class="t3' + h('cp1') + '">FIP 유일 · :30080</text>' +
         box('w1', 742, 66, 100, 42, 'k8s-w1', '', 'k8s-w1') +
         box('pods', 854, 66, 104, 42, '파드 ×2', '') + line('pods', 'M842 87 L854 87') +
-        box('db', 580, 166, 150, 42, 'db-01', '', 'db-01') + '<text x="742" y="192" class="t3' + h('db') + '">FIP 없음 · 복제·백업</text>' +
+        box('db', 580, 166, 150, 42, 'db-01', '', 'db-01') + '<text x="742" y="192" class="t3' + h('db') + '">외부 IP 0 · 복제·백업</text>' +
         '<g class="os-n' + h('sg') + ' shield"><rect x="900" y="166" width="58" height="42" rx="8"/><text x="912" y="192" class="t1">sg-db</text></g>' +
         box('wiki', 580, 266, 150, 42, 'wiki-01', '') +
+        host + pkt +
       '</svg>';
     }
 

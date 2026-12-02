@@ -752,7 +752,11 @@
     .os-btn:disabled { opacity: .55; cursor: default; }
     .os-btn-go { background: var(--os-teal); border-color: var(--os-teal); color: #04212a; font-weight: 700; }
     .os-chips { display: grid; grid-template-columns: repeat(4, 1fr); gap: 1px; background: var(--os-line); border: 1px solid var(--os-line); border-radius: 6px; overflow: hidden; }
-    .os-chip { background: #101c30; padding: 6px 12px; display: flex; gap: 10px; align-items: baseline; color: var(--os-sub); font-size: 13px; }
+    .os-chip { background: #101c30; padding: 7px 12px; display: flex; flex-direction: column; gap: 3px; color: var(--os-sub); font-size: 13px; transition: background .3s; }
+    .os-chip-h { display: flex; gap: 10px; align-items: baseline; }
+    .os-chip-f { font-size: 15px; font-weight: 700; color: #6f84a3; letter-spacing: -0.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; transition: color .3s; }
+    .os-chip.on .os-chip-f { color: #7fe3ea; }
+    .os-chip.done .os-chip-f { color: #c7d4e6; }
     .os-chip b { font-weight: 600; }
     .os-chip-t { font-variant-numeric: tabular-nums; font-size: 12px; }
     .os-chip.on { background: #0f3340; color: var(--os-ink); box-shadow: inset 0 -2px 0 var(--os-teal); }
@@ -780,6 +784,13 @@
     .os-l.dash { stroke-dasharray: 5 4; }
     .os-live { fill: #475569; } .os-live.up { fill: #4ade80; } .os-live.down { fill: #f87171; }
     @keyframes os-flow { to { stroke-dashoffset: -14; } }
+    /* 단계 진행 중: 해당 단계 요소만 밝히고 나머지는 흐리게 */
+    .os-topo .os-n, .os-topo .os-net, .os-topo .os-l, .os-topo .os-host { transition: opacity .4s, stroke .3s, fill .3s; }
+    .os-topo.focus .os-n:not(.on), .os-topo.focus .os-net:not(.on), .os-topo.focus .os-l:not(.on), .os-topo.focus .os-host:not(.on) { opacity: .32; }
+    .os-host rect { fill: #111f35; stroke: #26364f; }
+    .os-host.on > rect { stroke: #19b8c4; fill: rgba(25, 184, 196, .08); }
+    .os-node rect { fill: #15223a; stroke: #2c3d58; }
+    .os-pkt { fill: #7fe3ea; filter: drop-shadow(0 0 6px #19b8c4); }
 
     .os-status { background: #0d1626; border: 1px solid #26364f; border-radius: 8px; padding: 10px 12px; overflow: auto; display: flex; flex-direction: column; gap: 6px; }
     .os-status header { display: flex; justify-content: space-between; align-items: baseline; color: #8fa3bf; font-size: 12px; }
