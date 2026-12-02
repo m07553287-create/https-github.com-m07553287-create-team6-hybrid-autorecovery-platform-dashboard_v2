@@ -710,6 +710,30 @@ def compute_sync_floor_locked(now_t: float) -> dict:
     }
 
 
+WEB_EMBED_MAX = 300
+
+
+def normalize_web_embed_url(raw: str) -> str:
+    """같은 사이트 경로만 허용(외부 사이트 임베드 금지). 'https://figteam.ktci5.kr/term/..' 또는 '/term/..' → '/term/..'."""
+    u = str(raw or "").strip()
+    if u.startswith(CDN_PUBLIC_ORIGIN + "/"):
+        u = u[len(CDN_PUBLIC_ORIGIN):]
+    if not u.startswith("/") or u.startswith("//") or len(u) > WEB_EMBED_MAX:
+        return ""
+    if any(c in u for c in ('"', "'", "<", ">", "\\", " ", "\n", "\r")):
+        return ""
+    return u
+
+
+def web_sync_fields_locked() -> dict:
+    deck = str(ppt_state.get("active_deck_id") or "")
+    return {
+        "web_embed_map": dict((ppt_state.get("web_embeds") or {}).get(deck) or {}),
+        "web_cmd": ppt_state.get("web_cmd") or {},
+        "web_status": ppt_state.get("web_status") or {},
+    }
+
+
 def default_state():
     return {
         "active_deck_id": "default",
@@ -734,6 +758,11 @@ def default_state():
         "preload_cmd_id": 0,
         "preload_cmd_at": 0.0,
         "preload_cmd_by": "",
+        # 웹 시연 임베드: {덱ID: {"슬라이드번호": "/term/?scenario=os_demo..."}} — ZEP 송출 화면이 iframe 으로 띄운다
+        "web_embeds": {},
+        # 진행자·팀원 → 송출 화면 원격 명령 (start / reset), 송출 화면 → 전원 진행 상태 보고
+        "web_cmd": {"id": 0, "cmd": "", "slide": 0, "by": "", "at": 0.0},
+        "web_status": {},
         "cdn_published": False,
         "cdn_status": "idle",
         "cdn_error": "",
@@ -750,7 +779,7 @@ def load_state():
                 "active_deck_id", "active_deck_name", "active_deck_type",
                 "deck_version", "aspect_ratio",
                 "slides", "media", "current_slide", "total_slides", "presenter",
-                "presenter_lock", "updated_by",
+                "presenter_lock", "updated_by", "web_embeds",
             ):
                 if k in saved:
                     st[k] = saved[k]
@@ -785,7 +814,7 @@ def save_state_locked():
                 "active_deck_id", "active_deck_name", "active_deck_type",
                 "deck_version", "aspect_ratio",
                 "slides", "media", "current_slide", "total_slides", "presenter",
-                "presenter_lock", "updated_by", "last_updated",
+                "presenter_lock", "updated_by", "last_updated", "web_embeds",
             )
         }
         tmp = STATE_FILE + ".tmp"
@@ -1194,6 +1223,7 @@ class PptHandler(BaseHTTPRequestHandler):
                         "media_state": ppt_state.get("media_state"),
                         "preload_cmd_id": ppt_state.get("preload_cmd_id", 0),
                         "preload_cmd_by": ppt_state.get("preload_cmd_by", ""),
+                        **web_sync_fields_locked(),
                     }
                 self.wfile.write(f"event: sync\ndata: {json.dumps(init_payload, ensure_ascii=False)}\n\n".encode("utf-8"))
                 self.wfile.flush()
@@ -1217,6 +1247,7 @@ class PptHandler(BaseHTTPRequestHandler):
                                 "media_state": ppt_state.get("media_state"),
                                 "preload_cmd_id": ppt_state.get("preload_cmd_id", 0),
                                 "preload_cmd_by": ppt_state.get("preload_cmd_by", ""),
+                                **web_sync_fields_locked(),
                             }
                         else:
                             payload = None
@@ -1339,6 +1370,8 @@ class PptHandler(BaseHTTPRequestHandler):
                 snap["sync_floor"] = compute_sync_floor_locked(now_t)
                 snap["participant_names"] = sorted({v["name"] for v in ppt_state["participants"].values() if v.get("name")})
                 snap.pop("participants", None)
+                snap.pop("web_embeds", None)
+                snap.update(web_sync_fields_locked())
             self.send_json(snap)
             return
 
@@ -1495,6 +1528,65 @@ class PptHandler(BaseHTTPRequestHandler):
                         }
                         ppt_state["last_updated"] = now_t
                         notify_state_change_locked()
+                    elif act in ("set_web_embed", "web_cmd"):
+                        if ppt_state.get("presenter_lock") and actor and actor != ppt_state.get("presenter"):
+                            self.send_json({
+                                "status": "denied",
+                                "message": f"웹 시연 제어는 현재 진행자('{ppt_state.get('presenter')}')만 할 수 있습니다.",
+                                "presenter": ppt_state.get("presenter"),
+                            }, status=403)
+                            return
+                        if act == "set_web_embed":
+                            deck = str(ppt_state.get("active_deck_id") or "")
+                            slide_no = max(1, min(int(data.get("slide") or 0), max(1, int(ppt_state["total_slides"]))))
+                            url = normalize_web_embed_url(data.get("url"))
+                            if data.get("url") and not url:
+                                self.send_json({"status": "error", "message": "같은 사이트 경로(/term/... 등)만 넣을 수 있습니다."}, status=400)
+                                return
+                            embeds = dict(ppt_state.get("web_embeds") or {})
+                            m = dict(embeds.get(deck) or {})
+                            if url:
+                                m[str(slide_no)] = url
+                            else:
+                                m.pop(str(slide_no), None)
+                            embeds[deck] = m
+                            ppt_state["web_embeds"] = embeds
+                            save_state_locked()
+                        else:
+                            cmd = str(data.get("cmd") or "")
+                            if cmd not in ("start", "reset"):
+                                self.send_json({"status": "error", "message": "cmd 는 start / reset"}, status=400)
+                                return
+                            prev = ppt_state.get("web_cmd") or {}
+                            ppt_state["web_cmd"] = {
+                                "id": int(prev.get("id") or 0) + 1,
+                                "cmd": cmd,
+                                "slide": int(data.get("slide") or ppt_state["current_slide"]),
+                                "by": actor or ppt_state.get("presenter", ""),
+                                "at": time.time(),
+                            }
+                        ppt_state["last_updated"] = time.time()
+                        notify_state_change_locked()
+                    elif act == "web_status":
+                        st = data.get("status") or {}
+                        phase = str(st.get("phase") or "")[:16]
+                        prev = ppt_state.get("web_status") or {}
+                        new = {
+                            "slide": int(st.get("slide") or 0),
+                            "phase": phase,
+                            "elapsed": max(0.0, min(3600.0, float(st.get("elapsed") or 0.0))),
+                            "total": max(0.0, min(3600.0, float(st.get("total") or 0.0))),
+                            "step": str(st.get("step") or "")[:32],
+                            "terms_ready": max(0, min(16, int(st.get("terms_ready") or 0))),
+                            "terms_total": max(0, min(16, int(st.get("terms_total") or 0))),
+                            "audio": str(st.get("audio") or "")[:12],
+                            "msg": str(st.get("msg") or "")[:120],
+                        }
+                        changed = any(new[k] != prev.get(k) for k in new if k != "elapsed") or abs(new["elapsed"] - float(prev.get("elapsed") or 0)) >= 1.0
+                        new["at"] = time.time()
+                        ppt_state["web_status"] = new
+                        if changed:
+                            notify_state_change_locked()
                     elif act == "force_preload":
                         ppt_state["preload_cmd_id"] = int(ppt_state.get("preload_cmd_id") or 0) + 1
                         ppt_state["preload_cmd_at"] = time.time()

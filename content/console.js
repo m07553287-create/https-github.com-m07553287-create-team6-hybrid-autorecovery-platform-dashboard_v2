@@ -2312,7 +2312,7 @@
       const a = OS.clips[i]; if (!a) return;
       osVoiceStop();
       OS.cur = a; a.currentTime = 0;
-      const p = a.play(); if (p && p.catch) p.catch(() => {});
+      const p = a.play(); if (p && p.catch) p.catch(() => { OS.audioBlocked = true; });
     }
     function osToggleVoice() {
       OS.voice = !OS.voice;
@@ -2490,7 +2490,7 @@
       const sc = osSc();
       osClearTimers();
       CS.slots.forEach(s => { if (s.t && s.t.ws && s.t.ws.readyState === 1) s.t.ws.send(JSON.stringify(figIsGuest() ? { t: 'c' } : { t: 'i', d: 'clear\r' })); });
-      OS.running = true; OS.step = 0; OS.t0 = Date.now() + 600;
+      OS.running = true; OS.done = false; OS.audioBlocked = false; OS.step = 0; OS.t0 = Date.now() + 600;
       osRefresh();
       sc.steps.forEach((st, i) => OS.timers.push(setTimeout(() => { OS.step = i; osRefresh(); }, st.at * 1000 + 600)));
       sc.events.forEach(ev => OS.timers.push(setTimeout(() => {
@@ -2504,7 +2504,7 @@
 
     function osFinish() {
       clearInterval(OS.tick);
-      OS.running = false;
+      OS.running = false; OS.done = true;
       osRefresh();
       document.querySelectorAll('.cs-pane').forEach(p => p.classList.remove('os-hot'));
     }
@@ -2512,7 +2512,7 @@
     function osReset() {
       osClearTimers();
       osVoiceStop();
-      OS.running = false; OS.step = -1;
+      OS.running = false; OS.done = false; OS.step = -1;
       osSay('준비되면 [▶ 시연 시작]을 누르세요.');
       document.querySelectorAll('.cs-pane').forEach(p => p.classList.remove('os-hot'));
       osRefresh();
@@ -2530,6 +2530,25 @@
       if (OS.running) return;
       osSay(ready() ? '준비됐습니다. [▶ 시연 시작]을 누르면 재생됩니다.' : '일부 터미널이 연결되지 않았습니다. 연결을 확인한 뒤 [▶ 시연 시작]을 누르세요.');
     }
+
+    // ----- /ppt 송출 화면 임베드 연동 (같은 사이트 iframe 의 부모가 원격 시작·상태 조회) -----
+    window.osDemoBridge = {
+      start() { if (!osIsMode()) return false; if (!OS.running) osStart(); return true; },
+      reset() { if (!osIsMode()) return false; osReset(); return true; },
+      status() {
+        const sc = osSc();
+        const ready = sc.slots.filter(id => CS.slots.some(s => s.t && s.t.target === id && s.t.ws && s.t.ws.readyState === 1)).length;
+        const st = sc.steps[OS.step];
+        return {
+          phase: OS.running ? 'running' : (OS.done ? 'done' : (ready === sc.slots.length ? 'ready' : 'loading')),
+          elapsed: OS.running ? Math.max(0, (Date.now() - OS.t0) / 1000) : (OS.done ? sc.total : 0),
+          total: sc.total,
+          step: st ? (OS.step + 1) + '. ' + st.name : '',
+          terms_ready: ready, terms_total: sc.slots.length,
+          audio: !OS.voice ? 'off' : (OS.audioBlocked ? 'blocked' : 'ok')
+        };
+      }
+    };
 
     // =========================================================================
     // 하이브리드 통합 시나리오 (AWS ctl · AWS dr · KT Edge · OpenStack k8s-cp1)

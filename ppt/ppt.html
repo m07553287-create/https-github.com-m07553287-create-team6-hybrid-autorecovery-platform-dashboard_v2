@@ -380,6 +380,28 @@
     padding: 0 4px;
     white-space: nowrap;
   }
+  /* ===== 웹 시연 임베드 (송출 화면 A: iframe / 진행자·팀원: 원격 컨트롤 패널) ===== */
+  .ppt-web-layer { position: absolute; inset: 0; z-index: 30; background: #0d1626; visibility: hidden; pointer-events: none; }
+  .ppt-web-layer.show { visibility: visible; pointer-events: auto; }
+  .ppt-web-layer iframe { width: 100%; height: 100%; border: 0; display: block; }
+  .ppt-web-panel { position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%); z-index: 31; width: min(760px, 92%);
+    background: rgba(13, 22, 38, .94); border: 1px solid #19b8c4; border-radius: 12px; padding: 14px 18px; color: #e6edf7;
+    box-shadow: 0 10px 30px rgba(0,0,0,.55); display: none; font-size: 14px; }
+  .ppt-web-panel.show { display: block; }
+  .ppt-web-panel .wp-top { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+  .ppt-web-panel .wp-title { font-weight: 800; font-size: 15px; }
+  .ppt-web-panel .wp-sub { color: #8fa3bf; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .ppt-web-panel .wp-state { margin: 8px 0 6px; font-size: 16px; font-weight: 700; }
+  .ppt-web-panel .wp-warn { color: #fbbf24; font-size: 13px; margin-bottom: 6px; }
+  .ppt-web-panel .wp-bar { height: 6px; background: #1c2a40; border-radius: 3px; overflow: hidden; margin-bottom: 10px; }
+  .ppt-web-panel .wp-bar i { display: block; height: 100%; width: 0; background: #19b8c4; transition: width .8s linear; }
+  .ppt-web-panel .wp-btns { display: flex; gap: 8px; flex-wrap: wrap; }
+  .ppt-web-panel button { background: #15223a; color: #e6edf7; border: 1px solid #2c3d58; border-radius: 7px; padding: 8px 14px; font: inherit; font-weight: 700; cursor: pointer; }
+  .ppt-web-panel button.go { background: #19b8c4; border-color: #19b8c4; color: #04212a; }
+  .ppt-web-panel button:disabled { opacity: .5; cursor: default; }
+  .ppt-web-panel button:hover:not(:disabled) { border-color: #19b8c4; }
+  body.zep-cast-mode .ppt-web-panel { display: none !important; }
+
   body.zep-cast-mode .media-sync-bar,
   body.zep-clean-mode .media-sync-bar,
   body.zep-cast-mode .sync-live-pill {
@@ -709,6 +731,7 @@
       <button id="sync-mode-btn" class="sync-badge sync-on" onclick="toggleSyncMode()">동기화: 전체 연동 🟢</button>
       <button id="laser-btn" class="laser-btn" onclick="toggleLaser()">🔴 레이저</button>
       <button class="nav-btn" onclick="copyZepCastUrl()" style="background:#4c1d95; border-color:#7c3aed; color:#e9d5ff; font-size:11.5px; padding:6px 9px;" title="ZEP 임베드/화면공유용 수신 전용 URL(?view=zep)을 복사합니다">🔗 ZEP 링크</button>
+      <button class="nav-btn" onclick="configureWebEmbed()" style="background:#0f3340; border-color:#19b8c4; color:#7fe3ea; font-size:11.5px; padding:6px 9px;" title="현재 슬라이드에 웹 시연 페이지(예: /term/?scenario=os_demo)를 연결합니다. ZEP 수신창이 iframe 으로 띄웁니다">🖥 웹 시연</button>
       <button class="nav-btn" onclick="openZepCastWindow()" style="background:#7c3aed; border-color:#8b5cf6; color:#fff; font-weight:800;" title="메뉴와 헤더가 완전히 제거된 ZEP 전체화면 수신 전용 창을 엽니다">📺 ZEP 수신창</button>
       <button class="nav-btn zep" onclick="toggleZepMode()" title="현재 창에서 상하단 바를 숨깁니다 (H)">🖥️ 클린뷰</button>
       <button class="nav-btn" onclick="toggleFullscreen()" style="padding:5px 9px;" title="브라우저 전체화면 (F)">⛶</button>
@@ -727,6 +750,8 @@
       <div class="slide-content" id="slide-content">
         <!-- JS로 현재 슬라이드 동적 렌더링 -->
       </div>
+      <div class="ppt-web-layer" id="ppt-web-layer"></div>
+      <div class="ppt-web-panel" id="ppt-web-panel"></div>
     </div>
   </main>
 
@@ -2408,6 +2433,135 @@ function mountYouTubePlayer(m) {
   });
 }
 
+// ===== 웹 시연 임베드 =====
+// 송출 화면(?view=zep)만 iframe 을 띄우고 소리를 낸다(ZEP 로 송출). 진행자·팀원 화면은 원격 컨트롤 패널만 본다.
+// iframe 은 덱에 임베드가 있으면 미리 로드해 둔다(터미널 연결 대기 시간 제거). 같은 사이트 경로만 허용(서버 검증).
+let webEmbedMap = {}, webCmd = { id: 0 }, webStatus = {}, lastWebCmdId = -1;
+function webEmbedFor(idx) { return webEmbedMap[String(idx)] || ''; }
+function webBridge() {
+  const f = document.querySelector('#ppt-web-layer iframe');
+  try { return f && f.contentWindow && f.contentWindow.osDemoBridge; } catch (e) { return null; }
+}
+function webFmt(s) { s = Math.max(0, Math.floor(s || 0)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); }
+function cfgEscPpt(s) { return String(s || '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+
+async function webAction(body) {
+  try {
+    const r = await fetch('/api/ppt/action', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(Object.assign({ actor: myName || currentPresenter || '발표자', cid: clientId }, body)) });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok && d.message) showPptToast(d.message, true);
+    return r.ok;
+  } catch (e) { return false; }
+}
+
+function configureWebEmbed() {
+  const cur = webEmbedFor(currentSlide);
+  const def = cur || ('/term/?scenario=os_demo' + (myName ? '&u=' + encodeURIComponent(myName) : ''));
+  const v = prompt(`슬라이드 ${currentSlide}에 띄울 웹 시연 주소 (같은 사이트 경로, 비우면 연결 해제)`, def);
+  if (v === null) return;
+  webAction({ action: 'set_web_embed', slide: currentSlide, url: v.trim() }).then(ok => {
+    if (ok) showPptToast(v.trim() ? `🖥 슬라이드 ${currentSlide}에 웹 시연 연결됨 — ZEP 수신창이 미리 로드합니다` : `슬라이드 ${currentSlide} 웹 시연 연결 해제`);
+  });
+}
+function webCommand(cmd) { webAction({ action: 'web_cmd', cmd, slide: currentSlide }); }
+
+// 송출 화면: iframe 준비·표시
+function webSyncLayer() {
+  const layer = document.getElementById('ppt-web-layer');
+  if (!layer) return;
+  if (!isGuestCastMode) { layer.innerHTML = ''; layer.classList.remove('show'); return; }
+  const want = webEmbedFor(currentSlide) || Object.values(webEmbedMap)[0] || '';
+  let f = layer.querySelector('iframe');
+  if (!want) { layer.innerHTML = ''; layer.classList.remove('show'); return; }
+  if (!f || f.dataset.src !== want) {
+    layer.innerHTML = '';
+    f = document.createElement('iframe');
+    f.dataset.src = want;
+    f.src = want + (want.includes('?') ? '&' : '?') + 'embed=ppt';
+    f.allow = 'autoplay; fullscreen';
+    f.title = '웹 시연';
+    layer.appendChild(f);
+  }
+  const on = !!webEmbedFor(currentSlide);
+  if (layer.classList.contains('show') && !on) {
+    // 시연 장을 떠나면 진행 중인 시연·음성을 멈추고 처음 상태로 돌려 둔다
+    const b = webBridge(); if (b) { try { b.reset(); } catch (e) {} }
+  }
+  layer.classList.toggle('show', on);
+}
+
+// 송출 화면: 1초마다 시연 상태를 서버에 보고 (서버는 바뀐 경우만 전원에게 푸시)
+function webReportStatus() {
+  if (!isGuestCastMode || !webEmbedFor(currentSlide)) return;
+  const b = webBridge();
+  let st;
+  try { st = b ? b.status() : null; } catch (e) { st = null; }
+  if (!st) st = { phase: 'loading', msg: '시연 페이지 로딩 중 (콘솔이 잠겨 있으면 송출 화면에서 잠금 해제 필요)' };
+  if (st.audio === 'blocked') st.msg = '송출 화면 음성이 차단됐습니다 — 송출 브라우저 화면을 한 번 클릭하세요';
+  else if (!audioUnlocked && st.phase !== 'running' && !st.msg) st.msg = '송출 화면을 한 번 클릭해 두면 음성 차단을 막을 수 있습니다';
+  st.slide = currentSlide;
+  webAction({ action: 'web_status', status: st });
+}
+setInterval(webReportStatus, 1000);
+
+// 진행자·팀원: 원격 컨트롤 패널
+function webRenderPanel() {
+  const el = document.getElementById('ppt-web-panel');
+  if (!el) return;
+  const url = webEmbedFor(currentSlide);
+  if (isGuestCastMode || !url) { el.classList.remove('show'); el.innerHTML = ''; el._html = ''; return; }
+  const st = webStatus || {};
+  const fresh = st.at && (estServerNow() - st.at) < 5 && Number(st.slide) === Number(currentSlide);
+  let state, pct = 0;
+  if (!fresh) { state = '⚠ 송출 화면(📺 ZEP 수신창)이 이 장에 연결되지 않았습니다'; }
+  else if (st.phase === 'running') { state = `▶ 재생 중 ${webFmt(st.elapsed)} / ${webFmt(st.total)}` + (st.step ? ' · ' + st.step : ''); pct = st.total ? Math.min(100, st.elapsed / st.total * 100) : 0; }
+  else if (st.phase === 'done') { state = '✔ 시연 완료 — 다음 장으로 넘기세요'; pct = 100; }
+  else if (st.phase === 'ready') { state = `✅ 준비됨 · 터미널 ${st.terms_ready}/${st.terms_total}`; }
+  else { state = '⏳ 준비 중' + (st.terms_total ? ` · 터미널 ${st.terms_ready}/${st.terms_total}` : ''); }
+  const warn = fresh && st.msg ? st.msg : '';
+  const running = fresh && st.phase === 'running';
+  const html = `
+    <div class="wp-top"><span class="wp-title">🖥 라이브 시연</span><span class="wp-sub">송출 화면(ZEP)에서 재생·음성 · ${cfgEscPpt(url)}</span></div>
+    <div class="wp-state">${state}</div>
+    ${warn ? `<div class="wp-warn">${cfgEscPpt(warn)}</div>` : ''}
+    <div class="wp-bar"><i style="width:${pct}%"></i></div>
+    <div class="wp-btns">
+      <button type="button" class="go" onclick="webCommand('start')" ${running ? 'disabled' : ''}>▶ 시연 시작</button>
+      <button type="button" onclick="webCommand('reset')">↺ 처음부터</button>
+      <button type="button" onclick="nextSlide()">다음 장 ▶</button>
+      <button type="button" onclick="configureWebEmbed()">주소 변경</button>
+    </div>`;
+  // 폴링(400ms)마다 다시 그리지 않도록 내용이 바뀐 경우만 교체 (버튼 클릭 유실 방지)
+  if (el._html !== html) { el.innerHTML = html; el._html = html; }
+  el.classList.add('show');
+}
+
+// SSE·폴링 공통: 서버 상태 반영
+function applyWebSync(d) {
+  if (!d || !('web_embed_map' in d)) return;
+  const next = d.web_embed_map || {};
+  const mapChanged = JSON.stringify(next) !== JSON.stringify(webEmbedMap);
+  webEmbedMap = next;
+  webStatus = d.web_status || {};
+  if (mapChanged) webSyncLayer();
+  const cmd = d.web_cmd || {};
+  const cid = Number(cmd.id || 0);
+  if (lastWebCmdId < 0) { lastWebCmdId = cid; }
+  else if (cid > lastWebCmdId) {
+    lastWebCmdId = cid;
+    if (isGuestCastMode && webEmbedFor(currentSlide)) {
+      const b = webBridge();
+      if (!b) webAction({ action: 'web_status', status: { slide: currentSlide, phase: 'loading', msg: '시연 페이지가 아직 준비되지 않아 명령을 실행하지 못했습니다' } });
+      else { try { b[cmd.cmd === 'reset' ? 'reset' : 'start'](); } catch (e) {} }
+      setTimeout(webReportStatus, 300);
+    } else if (!isGuestCastMode) {
+      showPptToast(`🖥 [${cmd.by || '진행자'}] 시연 ${cmd.cmd === 'reset' ? '처음부터' : '시작'} 요청`);
+    }
+  }
+  webRenderPanel();
+}
+
 // 슬라이드 렌더링 함수 (실제 PPTX 레이아웃 좌표에 사전 버퍼링된 동영상 오버레이 지원)
 function renderSlide(idx) {
   if (idx < 1 || idx > totalSlides) return;
@@ -2517,6 +2671,9 @@ function renderSlide(idx) {
       </div>
     `;
   }
+
+  webSyncLayer();
+  webRenderPanel();
 
   // 썸네일 활성화 상태 동기화
   document.querySelectorAll('.thumb-item').forEach((el, i) => {
@@ -3144,6 +3301,7 @@ async function pollPptState() {
     if (d.sync_floor) {
       applyPresenterSlowestPacing(d.sync_floor);
     }
+    applyWebSync(d);
 
     // 5. 레이저 포인터 수신 렌더링
     if (!isLaserActive && d.laser && d.laser.active) {
@@ -3203,6 +3361,7 @@ function connectPptSse() {
         if (d.media_state) {
           applyRemoteMediaState(d.media_state, d.server_now || estServerNow());
         }
+        applyWebSync(d);
       } catch (e) {}
     });
     pptEventSource.onerror = () => {
