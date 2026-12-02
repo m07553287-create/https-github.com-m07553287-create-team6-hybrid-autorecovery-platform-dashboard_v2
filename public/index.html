@@ -3346,6 +3346,7 @@
       </div>
       <button type="button" class="nav-btn active" id="btn-tab-dashboard" onclick="switchView('dashboard')">대시보드</button>
       <button type="button" class="nav-btn" id="btn-tab-settings" onclick="switchView('settings')">설계/설정</button>
+      <a class="nav-btn" id="btn-tab-network" href="/network/" style="text-decoration:none;" title="하이브리드 네트워크 연결구성도">연결구성도</a>
       <!--CONSOLES:BEGIN--><button type="button" class="nav-btn" id="btn-tab-console" onclick="switchView('console')">콘솔</button><!--CONSOLES:END-->
       <a class="nav-btn" id="btn-tab-hub" href="/api/ai/hub" onclick="try{const p=JSON.parse(localStorage.getItem('fig.access.profile_v1')||'{}');const u=p.member||localStorage.getItem('fig.term.user')||'';const ak=p.access_key||'';let q=[];if(u)q.push('member='+encodeURIComponent(u));if(ak)q.push('access_key='+encodeURIComponent(ak));if(q.length)this.href='/api/ai/hub?'+q.join('&');}catch(e){}" style="text-decoration:none;" title="협업 허브">협업 허브</a>
       <div class="g-user-badge" id="portal-user-badge" style="display:none;">

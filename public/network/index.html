@@ -1,0 +1,1368 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>FIGTEAM — 하이브리드 네트워크 연결구성도</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Pretendard:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg: #090d16;
+      --surface: #0f172a;
+      --surface-2: #111c32;
+      --card: #141e33;
+      --border: #1e293b;
+      --border-strong: #334155;
+      --text: #f8fafc;
+      --sub: #94a3b8;
+      --muted: #64748b;
+      --primary: #2563eb;
+      --cyan: #38bdf8;
+      --green: #10b981;
+      --amber: #f59e0b;
+      --rose: #f43f5e;
+      --violet: #a78bfa;
+      --mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+      --sans: 'Pretendard', -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%;
+      height: 100%;
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--sans);
+      overflow: hidden;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .app {
+      display: flex;
+      flex-direction: column;
+      width: 100vw;
+      height: 100vh;
+    }
+
+    /* TOP HEADER */
+    header {
+      height: 52px;
+      flex-shrink: 0;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 16px;
+      gap: 12px;
+      background: rgba(15, 23, 42, 0.96);
+      border-bottom: 1px solid var(--border);
+      backdrop-filter: blur(8px);
+      z-index: 30;
+    }
+    .h-left {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+    }
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      text-decoration: none;
+      color: var(--text);
+      font-weight: 800;
+      font-size: 14px;
+      letter-spacing: -0.02em;
+      white-space: nowrap;
+    }
+    .brand-dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      background: var(--cyan);
+      box-shadow: 0 0 10px rgba(56, 189, 248, 0.8);
+    }
+    .h-sep { width: 1px; height: 18px; background: var(--border-strong); }
+    .h-title {
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--text);
+      white-space: nowrap;
+    }
+    .h-badge {
+      font-family: var(--mono);
+      font-size: 10.5px;
+      color: var(--cyan);
+      background: rgba(56, 189, 248, 0.12);
+      border: 1px solid rgba(56, 189, 248, 0.3);
+      padding: 2px 7px;
+      border-radius: 999px;
+      white-space: nowrap;
+    }
+    .h-right {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+    .nav-btn {
+      background: #1e293b;
+      border: 1px solid var(--border);
+      color: var(--sub);
+      padding: 5px 11px;
+      border-radius: 5px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      text-decoration: none;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      transition: all 0.15s ease;
+      font-family: inherit;
+      white-space: nowrap;
+    }
+    .nav-btn:hover { background: #334155; color: #fff; }
+    .nav-btn.active { background: var(--primary); color: #fff; border-color: #3b82f6; }
+
+    /* FILTER / SCENARIO BAR */
+    .toolbar {
+      flex-shrink: 0;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 8px 16px;
+      background: #0c1322;
+      border-bottom: 1px solid var(--border);
+      overflow-x: auto;
+    }
+    .path-pills {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: nowrap;
+    }
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 11px;
+      border-radius: 999px;
+      border: 1px solid var(--border-strong);
+      background: rgba(20, 30, 51, 0.9);
+      color: var(--sub);
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: all 0.15s ease;
+      font-family: inherit;
+    }
+    .pill:hover { border-color: var(--cyan); color: #fff; }
+    .pill.active {
+      background: rgba(37, 99, 235, 0.22);
+      border-color: var(--cyan);
+      color: #fff;
+      box-shadow: 0 0 0 1px rgba(56, 189, 248, 0.25);
+    }
+    .pill .dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; }
+    .zoom-ctl {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      flex-shrink: 0;
+    }
+    .z-btn {
+      height: 28px;
+      min-width: 28px;
+      padding: 0 8px;
+      border-radius: 5px;
+      border: 1px solid var(--border-strong);
+      background: var(--card);
+      color: var(--sub);
+      font-family: var(--mono);
+      font-size: 11.5px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .z-btn:hover { background: #1e2a47; color: #fff; }
+
+    /* MAIN WORKSPACE */
+    .workspace {
+      flex: 1;
+      min-height: 0;
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 340px;
+      overflow: hidden;
+    }
+
+    /* SVG STAGE */
+    .stage-wrap {
+      position: relative;
+      overflow: hidden;
+      background:
+        radial-gradient(circle at 18% 20%, rgba(37, 99, 235, 0.08), transparent 42%),
+        radial-gradient(circle at 82% 75%, rgba(16, 185, 129, 0.06), transparent 45%),
+        linear-gradient(rgba(148, 163, 184, 0.04) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(148, 163, 184, 0.04) 1px, transparent 1px),
+        #070b13;
+      background-size: auto, auto, 28px 28px, 28px 28px, auto;
+      cursor: grab;
+      user-select: none;
+    }
+    .stage-wrap:active { cursor: grabbing; }
+    #topo-svg {
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+
+    .stage-legend {
+      position: absolute;
+      left: 14px;
+      bottom: 12px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      padding: 6px 11px;
+      border-radius: 8px;
+      background: rgba(15, 23, 42, 0.9);
+      border: 1px solid var(--border-strong);
+      font-size: 11px;
+      color: var(--sub);
+      pointer-events: none;
+    }
+    .lg-item { display: inline-flex; align-items: center; gap: 5px; }
+    .lg-line { width: 16px; height: 2.5px; border-radius: 2px; display: inline-block; }
+    .lg-dash { width: 16px; height: 0; border-top: 2px dashed var(--amber); display: inline-block; }
+
+    /* SVG STYLES */
+    .zone-box { fill: rgba(15, 23, 42, 0.72); stroke: #243249; stroke-width: 1.5; }
+    .zone-title { font-size: 12px; font-weight: 800; letter-spacing: 0.04em; fill: #cbd5e1; }
+    .zone-sub { font-family: var(--mono); font-size: 10px; fill: #64748b; }
+
+    .subnet-box { fill: rgba(11, 19, 36, 0.85); stroke: #2b3c58; stroke-width: 1.3; stroke-dasharray: 5 4; }
+    .subnet-db { fill: rgba(244, 63, 94, 0.05); stroke: rgba(244, 63, 94, 0.5); stroke-width: 1.5; stroke-dasharray: 6 4; }
+    .subnet-label { font-size: 11px; font-weight: 700; fill: #e2e8f0; }
+    .subnet-cidr { font-family: var(--mono); font-size: 10px; fill: #94a3b8; }
+
+    .node { cursor: pointer; transition: opacity 0.2s ease; }
+    .node rect.card {
+      fill: #121c31;
+      stroke: #334155;
+      stroke-width: 1.5;
+      transition: stroke 0.15s ease, fill 0.15s ease, filter 0.15s ease;
+    }
+    .node:hover rect.card { fill: #172542; stroke: #60a5fa; }
+    .node.selected rect.card {
+      fill: #19294a;
+      stroke: #38bdf8;
+      stroke-width: 2.2;
+      filter: drop-shadow(0 0 10px rgba(56, 189, 248, 0.45));
+    }
+    .node.dim { opacity: 0.22; }
+    .node.hl rect.card { stroke-width: 2; }
+    .n-title { font-size: 12.5px; font-weight: 700; fill: #f8fafc; }
+    .n-ip { font-family: var(--mono); font-size: 10.5px; font-weight: 600; fill: #38bdf8; }
+    .n-meta { font-size: 10px; fill: #94a3b8; }
+    .n-badge-bg { rx: 4; }
+    .n-badge-txt { font-family: var(--mono); font-size: 9px; font-weight: 700; }
+
+    .edge {
+      fill: none;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+      transition: opacity 0.2s ease, stroke-width 0.2s ease;
+    }
+    .edge.dim { opacity: 0.12; }
+    .edge.hl { stroke-width: 3 !important; }
+    .edge.flow {
+      stroke-dasharray: 7 5;
+      animation: dashFlow 1.1s linear infinite;
+    }
+    @keyframes dashFlow {
+      from { stroke-dashoffset: 24; }
+      to { stroke-dashoffset: 0; }
+    }
+    .edge-label-bg { fill: #090d16; stroke: #1e293b; stroke-width: 1; rx: 4; }
+    .edge-label { font-family: var(--mono); font-size: 9.5px; font-weight: 600; fill: #cbd5e1; }
+    .edge-group.dim { opacity: 0.14; }
+
+    /* RIGHT INSPECTOR */
+    .inspector {
+      background: var(--surface);
+      border-left: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+      overflow: hidden;
+    }
+    .ins-head {
+      padding: 12px 14px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      background: #0d1526;
+    }
+    .ins-head h2 {
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--text);
+    }
+    .ins-reset {
+      border: 1px solid var(--border-strong);
+      background: transparent;
+      color: var(--sub);
+      font-size: 11px;
+      padding: 3px 8px;
+      border-radius: 4px;
+      cursor: pointer;
+    }
+    .ins-reset:hover { color: #fff; border-color: var(--cyan); }
+    .ins-body {
+      flex: 1;
+      overflow-y: auto;
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .ins-card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 11px 12px;
+    }
+    .ins-tag {
+      display: inline-block;
+      font-family: var(--mono);
+      font-size: 10px;
+      font-weight: 700;
+      padding: 2px 7px;
+      border-radius: 4px;
+      margin-bottom: 6px;
+    }
+    .ins-name { font-size: 15px; font-weight: 800; color: #fff; margin-bottom: 4px; }
+    .ins-desc { font-size: 12px; line-height: 1.55; color: var(--sub); }
+
+    .kv-list { display: flex; flex-direction: column; gap: 6px; margin-top: 4px; }
+    .kv {
+      display: flex;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 11.5px;
+      padding-bottom: 5px;
+      border-bottom: 1px dashed rgba(51, 65, 85, 0.55);
+    }
+    .kv:last-child { border-bottom: none; padding-bottom: 0; }
+    .kv .k { color: var(--muted); flex-shrink: 0; }
+    .kv .v { color: var(--text); font-family: var(--mono); text-align: right; word-break: break-all; }
+
+    .sec-title {
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--cyan);
+      margin-bottom: 7px;
+    }
+    .hop-list { list-style: none; display: flex; flex-direction: column; gap: 6px; }
+    .hop-item {
+      display: flex;
+      align-items: flex-start;
+      gap: 8px;
+      font-size: 11.5px;
+      line-height: 1.45;
+      color: #cbd5e1;
+    }
+    .hop-num {
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      background: rgba(56, 189, 248, 0.16);
+      color: var(--cyan);
+      font-family: var(--mono);
+      font-size: 10px;
+      font-weight: 700;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      margin-top: 1px;
+    }
+    .cmd-box {
+      position: relative;
+      background: #070b13;
+      border: 1px solid var(--border-strong);
+      border-radius: 6px;
+      padding: 28px 10px 10px 10px;
+      font-family: var(--mono);
+      font-size: 11px;
+      line-height: 1.5;
+      color: #93c5fd;
+      white-space: pre-wrap;
+      word-break: break-all;
+    }
+    .copy-btn {
+      position: absolute;
+      top: 6px;
+      right: 6px;
+      background: #1e293b;
+      border: 1px solid #334155;
+      color: #cbd5e1;
+      font-size: 10px;
+      padding: 2px 6px;
+      border-radius: 4px;
+      cursor: pointer;
+    }
+    .copy-btn:hover { background: var(--primary); color: #fff; border-color: var(--primary); }
+
+    /* FOOTER SUMMARY STRIP */
+    footer {
+      height: 36px;
+      flex-shrink: 0;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 16px;
+      background: #0b1220;
+      border-top: 1px solid var(--border);
+      font-size: 11px;
+      color: var(--sub);
+      gap: 12px;
+      overflow-x: auto;
+    }
+    .f-chips { display: flex; align-items: center; gap: 14px; white-space: nowrap; }
+    .f-chip b { color: #e2e8f0; font-family: var(--mono); font-weight: 600; }
+
+    @media (max-width: 1100px) {
+      .workspace { grid-template-columns: 1fr; grid-template-rows: minmax(360px, 1fr) 290px; }
+      .inspector { border-left: none; border-top: 1px solid var(--border); }
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header>
+      <div class="h-left">
+        <a class="brand" href="/" title="FIGTEAM 관제 포털로 돌아가기">
+          <span class="brand-dot"></span>
+          <span>FIGTEAM</span>
+        </a>
+        <span class="h-sep"></span>
+        <span class="h-title">하이브리드 네트워크 연결구성도</span>
+        <span class="h-badge">2026-12 실측 확정</span>
+      </div>
+      <div class="h-right">
+        <a class="nav-btn" href="/">← 대시보드</a>
+        <a class="nav-btn active" href="/network/">연결구성도</a>
+        <a class="nav-btn" href="/term/">통합 콘솔</a>
+        <a class="nav-btn" href="/manual/">매뉴얼</a>
+      </div>
+    </header>
+
+    <div class="toolbar">
+      <div class="path-pills" id="path-pills" role="tablist" aria-label="트래픽 경로 필터">
+        <button type="button" class="pill active" data-path="all"><span class="dot" style="background:#38bdf8"></span>전체 구성</button>
+        <button type="button" class="pill" data-path="normal"><span class="dot" style="background:#10b981"></span>평시 서비스 경로</button>
+        <button type="button" class="pill" data-path="failover"><span class="dot" style="background:#f59e0b"></span>DR Failover 전환</button>
+        <button type="button" class="pill" data-path="replication"><span class="dot" style="background:#a78bfa"></span>DB GTID 체인 복제</button>
+        <button type="button" class="pill" data-path="security"><span class="dot" style="background:#f43f5e"></span>OVN 3망·보안 격리</button>
+        <button type="button" class="pill" data-path="ops"><span class="dot" style="background:#60a5fa"></span>관리·관제·위키</button>
+      </div>
+      <div class="zoom-ctl">
+        <button type="button" class="z-btn" id="btn-zoom-out" title="축소">−</button>
+        <button type="button" class="z-btn" id="btn-zoom-reset" title="화면 맞춤">100%</button>
+        <button type="button" class="z-btn" id="btn-zoom-in" title="확대">+</button>
+      </div>
+    </div>
+
+    <div class="workspace">
+      <div class="stage-wrap" id="stage-wrap">
+        <svg id="topo-svg" viewBox="0 0 1600 860" preserveAspectRatio="xMidYMid meet" role="img" aria-label="FIGTEAM 3-Cloud 하이브리드 네트워크 연결구성도">
+          <defs>
+            <marker id="arr-cyan" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M0,1 L9,5 L0,9 z" fill="#38bdf8"/>
+            </marker>
+            <marker id="arr-green" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M0,1 L9,5 L0,9 z" fill="#10b981"/>
+            </marker>
+            <marker id="arr-amber" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M0,1 L9,5 L0,9 z" fill="#f59e0b"/>
+            </marker>
+            <marker id="arr-violet" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M0,1 L9,5 L0,9 z" fill="#a78bfa"/>
+            </marker>
+            <marker id="arr-rose" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M0,1 L9,5 L0,9 z" fill="#f43f5e"/>
+            </marker>
+            <marker id="arr-blue" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M0,1 L9,5 L0,9 z" fill="#60a5fa"/>
+            </marker>
+          </defs>
+
+          <g id="viewport">
+            <!-- ==================== ZONES ==================== -->
+            <!-- ZONE 1: External & KT Cloud -->
+            <rect class="zone-box" x="20" y="54" width="275" height="780" rx="14"/>
+            <text class="zone-title" x="38" y="80">1. EXTERNAL · KT CLOUD</text>
+            <text class="zone-sub" x="38" y="97">공개 진입 · Edge WAF · WG Hub</text>
+
+            <!-- ZONE 2: WireGuard Mesh -->
+            <rect class="zone-box" x="315" y="54" width="125" height="780" rx="14" style="fill:rgba(16,185,129,0.04);stroke:rgba(16,185,129,0.35)"/>
+            <text class="zone-title" x="377" y="80" text-anchor="middle" style="fill:#34d399">2. WG MESH</text>
+            <text class="zone-sub" x="377" y="97" text-anchor="middle">10.200.0.0/24</text>
+            <text class="zone-sub" x="377" y="112" text-anchor="middle">UDP 51820</text>
+            <!-- WireGuard Central Spine -->
+            <line x1="377" y1="132" x2="377" y2="790" stroke="rgba(16,185,129,0.45)" stroke-width="5" stroke-linecap="round"/>
+
+            <!-- ZONE 3: On-Premise OpenStack -->
+            <rect class="zone-box" x="460" y="54" width="740" height="780" rx="14" style="stroke:#294169"/>
+            <text class="zone-title" x="480" y="80">3. ON-PREMISE · OPENSTACK (HOST s1 · 10.10.10.8)</text>
+            <text class="zone-sub" x="480" y="97">Ubuntu 26.04 · 20 vCPU / 30GB RAM · vmnet8 ext-net 192.168.120.0/24 · Neutron OVN 3망 격리</text>
+
+            <!-- OpenStack Subnets -->
+            <rect class="subnet-box" x="770" y="118" width="412" height="235" rx="12"/>
+            <text class="subnet-label" x="786" y="140">앱망 · figteam-net</text>
+            <text class="subnet-cidr" x="1168" y="140" text-anchor="end">172.20.0.0/24 · sg-figteam-ha</text>
+
+            <rect class="subnet-db" x="770" y="376" width="412" height="215" rx="12"/>
+            <text class="subnet-label" x="786" y="398" style="fill:#fda4af">DB 격리망 · data-net (FIP 없음 · SNAT OFF)</text>
+            <text class="subnet-cidr" x="1168" y="398" text-anchor="end" style="fill:#fda4af">10.10.2.0/24 · sg-db</text>
+
+            <rect class="subnet-box" x="770" y="614" width="412" height="196" rx="12" style="stroke:rgba(96,165,250,0.4)"/>
+            <text class="subnet-label" x="786" y="636" style="fill:#93c5fd">위키/협업망 · wiki-net</text>
+            <text class="subnet-cidr" x="1168" y="636" text-anchor="end">10.10.4.0/24 · sg-wiki</text>
+
+            <!-- ZONE 4: AWS Cloud -->
+            <rect class="zone-box" x="1300" y="54" width="280" height="780" rx="14" style="stroke:rgba(245,158,11,0.35)"/>
+            <text class="zone-title" x="1320" y="80" style="fill:#fcd34d">4. AWS CLOUD (DR · 관제)</text>
+            <text class="zone-sub" x="1320" y="97">ap-northeast-2 · Warm-Standby</text>
+
+            <!-- ==================== EDGES ==================== -->
+            <g id="edges-layer">
+              <!-- User -> Cloudflare -->
+              <g class="edge-group" data-paths="normal,failover,ops">
+                <path class="edge" d="M 157 196 L 157 244" stroke="#38bdf8" stroke-width="2.2" marker-end="url(#arr-cyan)"/>
+                <rect class="edge-label-bg" x="167" y="209" width="76" height="19"/>
+                <text class="edge-label" x="205" y="222" text-anchor="middle">HTTPS 443</text>
+              </g>
+
+              <!-- Cloudflare -> KT Edge -->
+              <g class="edge-group" data-paths="normal,failover,security">
+                <path class="edge" d="M 157 338 L 157 398" stroke="#10b981" stroke-width="2.4" marker-end="url(#arr-green)"/>
+                <rect class="edge-label-bg" x="167" y="358" width="110" height="19"/>
+                <text class="edge-label" x="222" y="371" text-anchor="middle">CF Proxy만 허용</text>
+              </g>
+
+              <!-- Cloudflare -> s1 Tunnel (Ops/Portal) -->
+              <g class="edge-group" data-paths="ops">
+                <path class="edge" d="M 275 290 L 420 290 L 420 232 L 480 232" stroke="#60a5fa" stroke-width="2" stroke-dasharray="5 4" marker-end="url(#arr-blue)"/>
+                <rect class="edge-label-bg" x="322" y="271" width="108" height="19"/>
+                <text class="edge-label" x="376" y="284" text-anchor="middle">cloudflared Tunnel</text>
+              </g>
+
+              <!-- KT Edge -> WG Hub (.1) -->
+              <g class="edge-group" data-paths="normal,failover">
+                <path class="edge" d="M 275 460 L 377 460" stroke="#10b981" stroke-width="2.5"/>
+                <circle cx="377" cy="460" r="5" fill="#10b981"/>
+              </g>
+
+              <!-- WG Hub -> s1 (.2) Normal Primary -->
+              <g class="edge-group" data-paths="normal">
+                <path class="edge" d="M 377 460 L 377 350 L 480 350" stroke="#10b981" stroke-width="2.5" marker-end="url(#arr-green)"/>
+                <circle cx="377" cy="350" r="4.5" fill="#10b981"/>
+                <rect class="edge-label-bg" x="323" y="382" width="108" height="30"/>
+                <text class="edge-label" x="377" y="395" text-anchor="middle" style="fill:#34d399">평시 Primary</text>
+                <text class="edge-label" x="377" y="407" text-anchor="middle">10.10.1.100:80</text>
+              </g>
+
+              <!-- KT Worker node1 -> WG (.5) -->
+              <g class="edge-group" data-paths="normal,ops">
+                <path class="edge" d="M 275 680 L 377 680" stroke="#38bdf8" stroke-width="1.8" stroke-dasharray="4 4"/>
+                <circle cx="377" cy="680" r="4.5" fill="#38bdf8"/>
+                <rect class="edge-label-bg" x="298" y="654" width="70" height="19"/>
+                <text class="edge-label" x="333" y="667" text-anchor="middle">9.9ms 조인</text>
+              </g>
+
+              <!-- s1 -> rt-edge (.202 / FIP .226) -->
+              <g class="edge-group" data-paths="normal">
+                <path class="edge" d="M 650 316 L 680 316 L 680 215 L 690 215" stroke="#10b981" stroke-width="2.4" marker-end="url(#arr-green)"/>
+              </g>
+
+              <!-- s1 -> rt-data (.220) -->
+              <g class="edge-group" data-paths="replication,security">
+                <path class="edge" d="M 650 354 L 672 354 L 672 470 L 690 470" stroke="#a78bfa" stroke-width="2" marker-end="url(#arr-violet)"/>
+              </g>
+
+              <!-- s1 -> rt-wiki (.203) -->
+              <g class="edge-group" data-paths="ops">
+                <path class="edge" d="M 650 372 L 664 372 L 664 700 L 690 700" stroke="#60a5fa" stroke-width="2" marker-end="url(#arr-blue)"/>
+              </g>
+
+              <!-- s1 -> os-controller -->
+              <g class="edge-group" data-paths="ops">
+                <path class="edge" d="M 565 398 L 565 568" stroke="#60a5fa" stroke-width="1.8" stroke-dasharray="4 4" marker-end="url(#arr-blue)"/>
+                <rect class="edge-label-bg" x="515" y="482" width="100" height="19"/>
+                <text class="edge-label" x="565" y="495" text-anchor="middle">Horizon / API</text>
+              </g>
+
+              <!-- rt-edge -> k8s-cp1 -->
+              <g class="edge-group" data-paths="normal,security">
+                <path class="edge" d="M 754 215 L 790 215" stroke="#10b981" stroke-width="2.4" marker-end="url(#arr-green)"/>
+              </g>
+
+              <!-- k8s-cp1 -> k8s-w1 (NodePort -> Pod x2) -->
+              <g class="edge-group" data-paths="normal">
+                <path class="edge" d="M 976 215 L 1008 215" stroke="#10b981" stroke-width="2.4" marker-end="url(#arr-green)"/>
+                <rect class="edge-label-bg" x="976" y="187" width="32" height="18"/>
+                <text class="edge-label" x="992" y="199" text-anchor="middle">svc</text>
+              </g>
+
+              <!-- k8s-cp1 pod MySQL -> db-01 (GTID Replication via 30306 -> rt-data) -->
+              <g class="edge-group" data-paths="replication,security">
+                <path class="edge" d="M 883 318 L 883 428" stroke="#a78bfa" stroke-width="2.5" marker-end="url(#arr-violet)"/>
+                <rect class="edge-label-bg" x="894" y="344" width="154" height="20" style="stroke:rgba(167,139,250,0.5)"/>
+                <text class="edge-label" x="971" y="358" text-anchor="middle" style="fill:#c4b5fd">GTID 복제 :30306 (sg-db)</text>
+              </g>
+
+              <!-- rt-data -> db-01 -->
+              <g class="edge-group" data-paths="replication,security">
+                <path class="edge" d="M 754 470 L 790 470" stroke="#f43f5e" stroke-width="2" stroke-dasharray="5 3" marker-end="url(#arr-rose)"/>
+              </g>
+
+              <!-- rt-wiki -> wiki-01 -->
+              <g class="edge-group" data-paths="ops">
+                <path class="edge" d="M 754 700 L 790 700" stroke="#60a5fa" stroke-width="2" marker-end="url(#arr-blue)"/>
+              </g>
+
+              <!-- WG -> AWS CTL (Top External Corridor, y=24: zero overlap with zone headers) -->
+              <g class="edge-group" data-paths="ops,failover">
+                <path class="edge" d="M 377 148 L 430 148 L 430 24 L 1252 24 L 1252 205 L 1318 205" stroke="#60a5fa" stroke-width="2" stroke-dasharray="4 4" marker-end="url(#arr-blue)"/>
+                <circle cx="377" cy="148" r="4" fill="#60a5fa"/>
+                <rect class="edge-label-bg" x="720" y="13" width="256" height="22" style="stroke:rgba(96,165,250,0.5)"/>
+                <text class="edge-label" x="848" y="28" text-anchor="middle" style="fill:#93c5fd">WG 제어 · Prometheus / Ansible (.3)</text>
+              </g>
+
+              <!-- WG -> AWS DR (Bottom Corridor, y=820) -->
+              <g class="edge-group" data-paths="failover">
+                <path class="edge" d="M 377 460 L 377 820 L 1278 820 L 1278 480 L 1318 480" stroke="#f59e0b" stroke-width="2.8" stroke-dasharray="7 4" marker-end="url(#arr-amber)"/>
+                <circle cx="377" cy="820" r="4.5" fill="#f59e0b"/>
+                <rect class="edge-label-bg" x="660" y="809" width="244" height="22" style="stroke:rgba(245,158,11,0.55)"/>
+                <text class="edge-label" x="782" y="824" text-anchor="middle" style="fill:#fcd34d">DR Failover · 10.200.0.4:30080 (승격 시)</text>
+              </g>
+
+              <!-- db-01 -> AWS DR MySQL (Chain GTID Replication in clean 120px corridor) -->
+              <g class="edge-group" data-paths="replication">
+                <path class="edge" d="M 1166 480 L 1318 480" stroke="#a78bfa" stroke-width="2.5" marker-end="url(#arr-violet)"/>
+                <rect class="edge-label-bg" x="1194" y="451" width="114" height="20" style="stroke:rgba(167,139,250,0.55)"/>
+                <text class="edge-label" x="1251" y="465" text-anchor="middle" style="fill:#c4b5fd">체인 복제 :13306</text>
+              </g>
+
+              <!-- db-01 -> Amazon S3 (Full/Binlog Backup in clean corridor) -->
+              <g class="edge-group" data-paths="replication">
+                <path class="edge" d="M 1166 530 L 1244 530 L 1244 716 L 1318 716" stroke="#a78bfa" stroke-width="2" stroke-dasharray="5 4" marker-end="url(#arr-violet)"/>
+                <rect class="edge-label-bg" x="1198" y="616" width="94" height="20" style="stroke:rgba(167,139,250,0.45)"/>
+                <text class="edge-label" x="1245" y="630" text-anchor="middle" style="fill:#c4b5fd">S3 백업 전송</text>
+              </g>
+            </g>
+
+            <!-- ==================== NODES ==================== -->
+            <g id="nodes-layer">
+              <!-- ZONE 1 NODES -->
+              <g class="node" data-id="user" data-paths="normal,failover,ops">
+                <rect class="card" x="40" y="122" width="235" height="74" rx="10"/>
+                <text class="n-title" x="56" y="147">외부 사용자 · 브라우저</text>
+                <text class="n-ip" x="56" y="166">minwon.ktci5.kr · figteam.ktci5.kr</text>
+                <text class="n-meta" x="56" y="184">공개 서비스 진입 · 게스트 공유 링크(?g=)</text>
+              </g>
+
+              <g class="node" data-id="cloudflare" data-paths="normal,failover,security,ops">
+                <rect class="card" x="40" y="244" width="235" height="94" rx="10"/>
+                <rect class="n-badge-bg" x="201" y="254" width="62" height="18" fill="rgba(245,158,11,0.18)"/>
+                <text class="n-badge-txt" x="232" y="266" text-anchor="middle" fill="#fcd34d">EDGE WAF</text>
+                <text class="n-title" x="56" y="268">Cloudflare</text>
+                <text class="n-ip" x="56" y="288">DNS Proxy · WAF · Tunnel</text>
+                <text class="n-meta" x="56" y="306">• minwon → KT Edge (직접 IP 차단)</text>
+                <text class="n-meta" x="56" y="322">• horizon/figteam → s1 cloudflared</text>
+              </g>
+
+              <g class="node" data-id="kt-edge" data-paths="normal,failover,security,ops">
+                <rect class="card" x="40" y="398" width="235" height="136" rx="10"/>
+                <rect class="n-badge-bg" x="195" y="408" width="68" height="18" fill="rgba(16,185,129,0.18)"/>
+                <text class="n-badge-txt" x="229" y="420" text-anchor="middle" fill="#34d399">WG HUB .1</text>
+                <text class="n-title" x="56" y="423">KT Edge (DMZ)</text>
+                <text class="n-ip" x="56" y="443">14.63.212.190 · wg0 10.200.0.1</text>
+                <text class="n-meta" x="56" y="462">• kt-edge-dr-01 (Nginx 리버스 프록시)</text>
+                <text class="n-meta" x="56" y="479">• 평시: 10.10.1.100:80 (온프렘)</text>
+                <text class="n-meta" x="56" y="496">• DR시: 10.200.0.4:30080 (AWS)</text>
+                <text class="n-meta" x="56" y="513">• Rocky 8 · 상태 vhost :8088</text>
+              </g>
+
+              <g class="node" data-id="kt-worker" data-paths="normal,ops">
+                <rect class="card" x="40" y="626" width="235" height="106" rx="10"/>
+                <rect class="n-badge-bg" x="197" y="636" width="66" height="18" fill="rgba(56,189,248,0.16)"/>
+                <text class="n-badge-txt" x="230" y="648" text-anchor="middle" fill="#38bdf8">WG .5</text>
+                <text class="n-title" x="56" y="651">KT Worker (node1)</text>
+                <text class="n-ip" x="56" y="671">wg0 10.200.0.5 (예비 확장)</text>
+                <text class="n-meta" x="56" y="690">• 11/23 온프렘 k3s 하이브리드 조인 검증</text>
+                <text class="n-meta" x="56" y="707">• RTT 9.9ms · s1 30GB 한계 대응</text>
+              </g>
+
+              <!-- ZONE 3: s1 & controller & routers -->
+              <g class="node" data-id="s1" data-paths="normal,replication,security,ops">
+                <rect class="card" x="480" y="198" width="170" height="200" rx="10"/>
+                <rect class="n-badge-bg" x="580" y="208" width="58" height="18" fill="rgba(56,189,248,0.18)"/>
+                <text class="n-badge-txt" x="609" y="220" text-anchor="middle" fill="#38bdf8">HOST s1</text>
+                <text class="n-title" x="494" y="223">s1 VIP / GW</text>
+                <text class="n-ip" x="494" y="243">wg-kt 10.200.0.2</text>
+                <text class="n-ip" x="494" y="260">VIP 10.10.1.100</text>
+                <text class="n-meta" x="494" y="282">• DNAT → .226:30080</text>
+                <text class="n-meta" x="494" y="299">• vmnet8 GW .120.2</text>
+                <text class="n-meta" x="494" y="316">• 정적라우트 172.20 / 10.10.2</text>
+                <text class="n-meta" x="494" y="333">• watchdog 30초 자동복구</text>
+                <text class="n-meta" x="494" y="350">• cloudflared · console</text>
+                <text class="n-meta" x="494" y="370" style="fill:#34d399">발신 WG (NAT 돌파)</text>
+              </g>
+
+              <g class="node" data-id="controller" data-paths="ops,security">
+                <rect class="card" x="480" y="568" width="170" height="150" rx="10"/>
+                <rect class="n-badge-bg" x="572" y="578" width="66" height="18" fill="rgba(96,165,250,0.18)"/>
+                <text class="n-badge-txt" x="605" y="590" text-anchor="middle" fill="#93c5fd">CONTROL</text>
+                <text class="n-title" x="494" y="593">os-controller</text>
+                <text class="n-ip" x="494" y="613">192.168.120.160</text>
+                <text class="n-meta" x="494" y="633">• RAM 14GB / Swap 4GB</text>
+                <text class="n-meta" x="494" y="650">• Keystone · Nova · Glance</text>
+                <text class="n-meta" x="494" y="667">• Neutron(OVN) · Cinder</text>
+                <text class="n-meta" x="494" y="684">• Horizon (:80)</text>
+                <text class="n-meta" x="494" y="701">• compute 1·3·4 (각 8GB)</text>
+              </g>
+
+              <!-- OVN Routers -->
+              <g class="node" data-id="rt-edge" data-paths="normal,security">
+                <rect class="card" x="690" y="172" width="64" height="86" rx="8"/>
+                <text class="n-title" x="722" y="197" text-anchor="middle" style="font-size:11px">rt-edge</text>
+                <text class="n-ip" x="722" y="215" text-anchor="middle" style="font-size:10px">.120.202</text>
+                <text class="n-meta" x="722" y="233" text-anchor="middle" style="font-size:9px;fill:#34d399">SNAT ON</text>
+                <text class="n-meta" x="722" y="247" text-anchor="middle" style="font-size:9px">FIP 1:1</text>
+              </g>
+
+              <g class="node" data-id="rt-data" data-paths="replication,security">
+                <rect class="card" x="690" y="427" width="64" height="86" rx="8" style="stroke:rgba(244,63,94,0.65)"/>
+                <text class="n-title" x="722" y="452" text-anchor="middle" style="font-size:11px">rt-data</text>
+                <text class="n-ip" x="722" y="470" text-anchor="middle" style="font-size:10px;fill:#fda4af">.120.220</text>
+                <text class="n-meta" x="722" y="488" text-anchor="middle" style="font-size:9px;fill:#fb7185">SNAT OFF</text>
+                <text class="n-meta" x="722" y="502" text-anchor="middle" style="font-size:9px">FIP 없음</text>
+              </g>
+
+              <g class="node" data-id="rt-wiki" data-paths="ops">
+                <rect class="card" x="690" y="657" width="64" height="86" rx="8"/>
+                <text class="n-title" x="722" y="682" text-anchor="middle" style="font-size:11px">rt-wiki</text>
+                <text class="n-ip" x="722" y="700" text-anchor="middle" style="font-size:10px">.120.203</text>
+                <text class="n-meta" x="722" y="718" text-anchor="middle" style="font-size:9px">OVN</text>
+                <text class="n-meta" x="722" y="732" text-anchor="middle" style="font-size:9px">FIP .230</text>
+              </g>
+
+              <!-- ZONE 3: OVN Subnets Instances -->
+              <g class="node" data-id="k8s-cp1" data-paths="normal,replication,security,ops">
+                <rect class="card" x="790" y="160" width="186" height="158" rx="10"/>
+                <rect class="n-badge-bg" x="898" y="170" width="68" height="18" fill="rgba(16,185,129,0.18)"/>
+                <text class="n-badge-txt" x="932" y="182" text-anchor="middle" fill="#34d399">FIP .226</text>
+                <text class="n-title" x="804" y="184">k8s-cp1</text>
+                <text class="n-ip" x="804" y="203">172.20.0.86 @compute3</text>
+                <text class="n-meta" x="804" y="223">• K3s Control Plane (:6443)</text>
+                <text class="n-meta" x="804" y="240">• NodePort :30080 (유일 앱 FIP)</text>
+                <text class="n-meta" x="804" y="257">• Prometheus · ArgoCD</text>
+                <rect x="802" y="268" width="162" height="38" rx="6" fill="rgba(167,139,250,0.12)" stroke="rgba(167,139,250,0.45)"/>
+                <text class="n-title" x="810" y="284" style="font-size:10.5px;fill:#ddd6fe">pod minwon-mysql-0</text>
+                <text class="n-meta" x="810" y="299" style="font-size:9.5px;fill:#c4b5fd">쓰기 Primary · :30306 (GTID)</text>
+              </g>
+
+              <g class="node" data-id="k8s-w1" data-paths="normal">
+                <rect class="card" x="1008" y="160" width="158" height="158" rx="10"/>
+                <rect class="n-badge-bg" x="1096" y="170" width="60" height="18" fill="rgba(56,189,248,0.16)"/>
+                <text class="n-badge-txt" x="1126" y="182" text-anchor="middle" fill="#38bdf8">WORKER</text>
+                <text class="n-title" x="1020" y="184">k8s-w1</text>
+                <text class="n-ip" x="1020" y="203">172.20.0.180</text>
+                <text class="n-meta" x="1020" y="221">@compute1 · FIP 없음</text>
+                <rect x="1020" y="236" width="134" height="32" rx="6" fill="rgba(16,185,129,0.12)" stroke="rgba(16,185,129,0.4)"/>
+                <text class="n-meta" x="1087" y="256" text-anchor="middle" style="fill:#6ee7b7;font-weight:700">minwon-app Pod #1</text>
+                <rect x="1020" y="274" width="134" height="32" rx="6" fill="rgba(16,185,129,0.12)" stroke="rgba(16,185,129,0.4)"/>
+                <text class="n-meta" x="1087" y="294" text-anchor="middle" style="fill:#6ee7b7;font-weight:700">minwon-app Pod #2</text>
+              </g>
+
+              <g class="node" data-id="db-01" data-paths="replication,security">
+                <rect class="card" x="790" y="428" width="376" height="142" rx="10" style="stroke:rgba(244,63,94,0.5)"/>
+                <rect class="n-badge-bg" x="1066" y="439" width="88" height="18" fill="rgba(244,63,94,0.18)"/>
+                <text class="n-badge-txt" x="1110" y="451" text-anchor="middle" fill="#fda4af">SUPER_RO=ON</text>
+                <text class="n-title" x="806" y="453">db-01 (MySQL 8.4 복제·백업)</text>
+                <text class="n-ip" x="806" y="473">10.10.2.10 @compute4 · Cinder 10GB</text>
+                <text class="n-meta" x="806" y="494">• 외부 공인/FIP 완전 차단 · rt-data 경유 원본 IP 유지</text>
+                <text class="n-meta" x="806" y="512">• 보안그룹 sg-db: TCP 3306 = 앱망 · s1 · AWS DR 만</text>
+                <text class="n-meta" x="806" y="530">• 체인 중계: pod(:30306) → db-01 → AWS DR(:13306)</text>
+                <text class="n-meta" x="806" y="548" style="fill:#c4b5fd">• 정기 Full / Binlog S3 자동 백업 수행</text>
+              </g>
+
+              <g class="node" data-id="wiki-01" data-paths="ops">
+                <rect class="card" x="790" y="654" width="376" height="132" rx="10"/>
+                <rect class="n-badge-bg" x="1085" y="665" width="69" height="18" fill="rgba(96,165,250,0.18)"/>
+                <text class="n-badge-txt" x="1119" y="677" text-anchor="middle" fill="#93c5fd">FIP .230</text>
+                <text class="n-title" x="806" y="679">wiki-01 (협업 허브 · 설정 위키)</text>
+                <text class="n-ip" x="806" y="699">10.10.4.10 @compute4 · m1.wiki (1vCPU/1GB)</text>
+                <text class="n-meta" x="806" y="720">• figteam-wiki FastAPI (:8080) + Redis + Discord 봇</text>
+                <text class="n-meta" x="806" y="738">• AI 협업 피드(/api/ai/hub) · 비밀값 평문 자동 차단</text>
+                <text class="n-meta" x="806" y="756">• 게스트 암호화 공유 링크(?g=) 검증 및 읽기 전용</text>
+              </g>
+
+              <!-- ZONE 4: AWS NODES -->
+              <g class="node" data-id="aws-ctl" data-paths="ops,failover">
+                <rect class="card" x="1318" y="132" width="244" height="150" rx="10"/>
+                <rect class="n-badge-bg" x="1496" y="142" width="54" height="18" fill="rgba(96,165,250,0.18)"/>
+                <text class="n-badge-txt" x="1523" y="154" text-anchor="middle" fill="#93c5fd">WG .3</text>
+                <text class="n-title" x="1332" y="157">aws-ctl (관제 · 지휘)</text>
+                <text class="n-ip" x="1332" y="177">wg0 10.200.0.3</text>
+                <text class="n-meta" x="1332" y="198">• Recovery Orchestrator (:8080)</text>
+                <text class="n-meta" x="1332" y="215">• Prometheus · Grafana · Alert</text>
+                <text class="n-meta" x="1332" y="232">• Ansible L2/L3 자동복구 실행</text>
+                <text class="n-meta" x="1332" y="249">• switch_edge · promote_db</text>
+                <text class="n-meta" x="1332" y="266">• aws-ctl.ktci5.kr (Tunnel)</text>
+              </g>
+
+              <g class="node" data-id="aws-dr" data-paths="failover,replication">
+                <rect class="card" x="1318" y="376" width="244" height="206" rx="10" style="stroke:rgba(245,158,11,0.55)"/>
+                <rect class="n-badge-bg" x="1466" y="387" width="84" height="18" fill="rgba(245,158,11,0.2)"/>
+                <text class="n-badge-txt" x="1508" y="399" text-anchor="middle" fill="#fcd34d">WARM STANDBY</text>
+                <text class="n-title" x="1332" y="402">aws-dr (DR 클러스터)</text>
+                <text class="n-ip" x="1332" y="422">wg0 10.200.0.4</text>
+                <text class="n-meta" x="1332" y="443">• k3s DR 앱 NodePort :30080</text>
+                <text class="n-meta" x="1332" y="460">• Argo CD 동시 배포 동기화</text>
+                <rect x="1330" y="476" width="220" height="54" rx="6" fill="rgba(167,139,250,0.12)" stroke="rgba(167,139,250,0.45)"/>
+                <text class="n-title" x="1340" y="495" style="font-size:11px;fill:#ddd6fe">minwon-mysql-0 (DR Replica)</text>
+                <text class="n-meta" x="1340" y="511" style="font-size:9.5px;fill:#c4b5fd">평시 read_only=1 · 역터널 :13306</text>
+                <text class="n-meta" x="1340" y="524" style="font-size:9.5px;fill:#fcd34d">장애 시 promote_db로 쓰기 승격</text>
+                <text class="n-meta" x="1332" y="552">• 원복 시 failback_db로 역동기화</text>
+                <text class="n-meta" x="1332" y="568">• RPO 0 · 목표 RTO ≤ 60초</text>
+              </g>
+
+              <g class="node" data-id="aws-s3" data-paths="replication">
+                <rect class="card" x="1318" y="666" width="244" height="100" rx="10"/>
+                <rect class="n-badge-bg" x="1496" y="676" width="54" height="18" fill="rgba(167,139,250,0.18)"/>
+                <text class="n-badge-txt" x="1523" y="688" text-anchor="middle" fill="#c4b5fd">BACKUP</text>
+                <text class="n-title" x="1332" y="691">Amazon S3</text>
+                <text class="n-ip" x="1332" y="711">MySQL Full + Binlog Archive</text>
+                <text class="n-meta" x="1332" y="732">• db-01 정기 전체 · 증분 binlog</text>
+                <text class="n-meta" x="1332" y="749">• 동시 장애 시 시점 복구(PITR)</text>
+              </g>
+            </g>
+          </g>
+        </svg>
+
+        <div class="stage-legend">
+          <span class="lg-item"><span class="lg-line" style="background:#10b981"></span>평시 서비스 트래픽</span>
+          <span class="lg-item"><span class="lg-dash"></span>DR Failover 전환</span>
+          <span class="lg-item"><span class="lg-line" style="background:#a78bfa"></span>DB GTID 복제·백업</span>
+          <span class="lg-item"><span class="lg-line" style="background:#60a5fa"></span>관리·관제·Tunnel</span>
+          <span class="lg-item"><span class="lg-line" style="background:#f43f5e"></span>격리 경계 (SNAT OFF)</span>
+        </div>
+      </div>
+
+      <aside class="inspector" aria-label="노드 및 경로 상세 정보">
+        <div class="ins-head">
+          <h2 id="ins-head-title">경로 · 노드 상세</h2>
+          <button type="button" class="ins-reset" id="btn-ins-reset">요약 보기</button>
+        </div>
+        <div class="ins-body" id="ins-body"></div>
+      </aside>
+    </div>
+
+    <footer>
+      <div class="f-chips">
+        <span class="f-chip">WG Mesh: <b>10.200.0.0/24 (.1~.5)</b></span>
+        <span class="f-chip">OVN 3망: <b>172.20.0.0/24 · 10.10.2.0/24 · 10.10.4.0/24</b></span>
+        <span class="f-chip">DB 구조: <b>pod Primary → db-01(RO/백업) → AWS DR</b></span>
+        <span class="f-chip">노드 클릭: <b>IP · 보안규칙 · 검증명령 확인</b></span>
+      </div>
+      <span>드래그 이동 · 휠 확대/축소</span>
+    </footer>
+  </div>
+
+  <script>
+    (function () {
+      'use strict';
+
+      var PATH_INFO = {
+        all: {
+          tag: 'HYBRID OVERVIEW',
+          color: '#38bdf8',
+          title: '3-Cloud 하이브리드 전체 연결 구조',
+          desc: '사내 NAT 내부의 온프렘 OpenStack(s1)이 KT Edge로 발신형 WireGuard 터널을 열어 공인 IP 없이 외부 트래픽을 수용하고, 장애 시 AWS DR(Warm-Standby)로 자동 절체하는 구조입니다.',
+          hops: [
+            '공개 진입은 Cloudflare → KT Edge(14.63.212.190) 단일 창구로 통합',
+            'WireGuard 메시(10.200.0.0/24)가 KT(.1) · s1(.2) · AWS ctl(.3) · AWS dr(.4) · KT 워커(.5)를 단일 평면으로 연결',
+            '온프렘 OpenStack은 Neutron OVN으로 앱망·DB망·위키망 3개 네트워크 완전 격리',
+            'DB는 pod Primary(k8s-cp1) → db-01(격리 복제·S3 백업) → AWS DR 체인 GTID 복제'
+          ],
+          cmd: 'curl -sI https://minwon.ktci5.kr/healthz\nwg show'
+        },
+        normal: {
+          tag: 'NORMAL TRAFFIC',
+          color: '#10b981',
+          title: '평시 대국민 서비스 트래픽 경로',
+          desc: '사용자 요청이 Cloudflare와 KT Edge Nginx를 거쳐 WireGuard 터널로 온프렘 s1 VIP에 도달한 뒤, k8s-cp1 NodePort(:30080)를 통해 k8s-w1의 minwon-app 파드 2개로 분산됩니다.',
+          hops: [
+            '사용자 → Cloudflare HTTPS(443) 프록시 · WAF 필터링',
+            'Cloudflare → KT Edge(14.63.212.190) Nginx upstream minwon_backend',
+            'KT Edge(10.200.0.1) → WireGuard 터널 → s1 VIP(10.10.1.100:80)',
+            's1 iptables DNAT → OpenStack rt-edge FIP(192.168.120.226:30080)',
+            'k8s-cp1 NodePort(:30080) → Service → k8s-w1 minwon-app 파드 ×2 → pod MySQL'
+          ],
+          cmd: 'curl -s -o /dev/null -w "HTTP %{http_code} (%{time_total}s)\\n" http://10.10.1.100/healthz'
+        },
+        failover: {
+          tag: 'DR FAILOVER',
+          color: '#f59e0b',
+          title: '온프렘 장애 시 AWS DR 자동 절체 경로',
+          desc: 'aws-ctl 오케스트레이터가 온프렘 장애를 감지하면 Ansible로 AWS DR MySQL을 쓰기 승격하고, KT Edge Nginx upstream을 10.200.0.4:30080으로 전환하여 60초 이내 무중단 복구합니다.',
+          hops: [
+            'aws-ctl(10.200.0.3) 헬스체크 실패 및 L3 장애 판정',
+            'promote_db.yml 실행 → AWS DR minwon-mysql-0 read_only=0 쓰기 승격',
+            'switch_edge.yml 실행 → KT Edge Nginx upstream을 10.200.0.4:30080으로 reload',
+            '신규 트래픽은 KT Edge → WireGuard(.4) → AWS DR k3s 파드로 즉시 라우팅',
+            '온프렘 복구 후 failback_db.yml로 pod Primary 역동기화 및 트래픽 원복'
+          ],
+          cmd: 'cat /etc/nginx/conf.d/upstream.conf\ncurl -sI http://10.200.0.4:30080/healthz'
+        },
+        replication: {
+          tag: 'GTID CHAIN',
+          color: '#a78bfa',
+          title: 'DB GTID 체인 복제 & S3 백업 경로',
+          desc: '2026-11-30 역할 전환으로 k8s-cp1의 파드 MySQL이 쓰기 Primary를 담당하고, 격리망의 db-01이 super_read_only 복제·백업 중계를, AWS DR이 최종 체인 복제를 수행합니다.',
+          hops: [
+            'minwon-app 파드 → k8s-cp1 minwon-mysql-0 (쓰기 Primary, GTID 활성)',
+            'db-01(10.10.2.10)이 rt-data 경유 172.20.0.86:30306에서 GTID 복제 수신',
+            'db-01은 super_read_only=ON 유지 + 정기 Full/Binlog를 Amazon S3로 업로드',
+            'AWS DR minwon-mysql-0가 역터널(10.200.0.4:13306)로 db-01을 체인 복제(RPO=0)'
+          ],
+          cmd: 'mysql -e "SHOW REPLICA STATUS\\G" | grep -E "Replica_IO_Running|Replica_SQL_Running|Seconds_Behind"'
+        },
+        security: {
+          tag: 'ISOLATION & SG',
+          color: '#f43f5e',
+          title: 'OVN 3망 격리 · 보안그룹 · 경계 방어',
+          desc: '앱·DB·위키 네트워크를 OVN 서브넷과 개별 라우터로 분리했습니다. 특히 DB망(data-net)은 Floating IP를 부여하지 않고 SNAT를 꺼서 외부 직접 접근을 원천 차단합니다.',
+          hops: [
+            'KT Edge DMZ는 Cloudflare 프록시 대역 외 직접 HTTP/HTTPS 접근 차단',
+            '앱망(figteam-net)에서 Floating IP는 k8s-cp1(.226) 단 1개만 부여',
+            'DB망(data-net 10.10.2.0/24)은 FIP 없음 + rt-data SNAT OFF로 원본 IP 식별 유지',
+            'sg-db 보안그룹은 TCP 3306을 앱망(172.20.0.0/24)·s1·AWS DR 3곳에만 허용'
+          ],
+          cmd: 'openstack router show rt-data -c external_gateway_info\nopenstack security group rule list sg-db'
+        },
+        ops: {
+          tag: 'OPS · PORTAL · WIKI',
+          color: '#60a5fa',
+          title: '관리 · 관제 · 협업 허브 경로',
+          desc: '외부 공개 서비스와 별개로, 운영자용 Horizon·관제 포털·통합 터미널·협업 허브는 Cloudflare Tunnel(cloudflared)과 WireGuard 내부망으로 분리해 안전하게 운영합니다.',
+          hops: [
+            'figteam.ktci5.kr 정적 포털(GitHub Pages) + API/콘솔은 s1 cloudflared 경유',
+            'horizon.ktci5.kr → s1 → os-controller(192.168.120.160:80)',
+            'wiki-01(10.10.4.10, FIP .230) → 협업 허브(/api/ai/hub) · 비밀값 차단 가드',
+            'aws-ctl(10.200.0.3) → WireGuard 경유 전 노드 메트릭 수집 및 Ansible 실행'
+          ],
+          cmd: 'systemctl status cloudflared figteam-console\nopenstack server list -c Name -c Status -c Networks'
+        }
+      };
+
+      var NODES = {
+        user: {
+          tag: 'EXTERNAL', color: '#38bdf8',
+          name: '외부 사용자 · 브라우저',
+          desc: '대국민 민원 서비스(minwon.ktci5.kr) 및 운영·시연 포털(figteam.ktci5.kr) 접속 주체입니다.',
+          kv: [
+            ['서비스 도메인', 'minwon.ktci5.kr'],
+            ['포털 도메인', 'figteam.ktci5.kr'],
+            ['프로토콜', 'HTTPS (TLS 1.3)'],
+            ['게스트 시연', '암호화 파라미터 ?g= (읽기 전용)']
+          ],
+          cmd: 'curl -sI https://minwon.ktci5.kr/healthz\ncurl -sI https://figteam.ktci5.kr/'
+        },
+        cloudflare: {
+          tag: 'EDGE WAF · TUNNEL', color: '#f59e0b',
+          name: 'Cloudflare',
+          desc: 'DNS 프록시, DDoS/WAF 방어 및 운영 관리용 Cloudflare Tunnel 종단점 역할을 수행합니다.',
+          kv: [
+            ['공개 서비스', 'minwon.ktci5.kr → KT Edge'],
+            ['관리 Tunnel', 'horizon / aws-ctl / kt-edge / api'],
+            ['보안 정책', 'KT DMZ에 Cloudflare 경유만 허용']
+          ],
+          cmd: 'dig +short minwon.ktci5.kr\ndig +short figteam.ktci5.kr'
+        },
+        'kt-edge': {
+          tag: 'KT CLOUD · WG HUB', color: '#10b981',
+          name: 'KT Edge (kt-edge-dr-01)',
+          desc: '유일한 공개 진입 게이트웨이이자 WireGuard 메시 허브입니다. 평시에는 온프렘 VIP로, 장애 시에는 AWS DR로 upstream을 무중단 전환합니다.',
+          kv: [
+            ['공인 / 사설 IP', '14.63.212.190 / 172.27.0.160'],
+            ['WireGuard IP', '10.200.0.1 (UDP 51820 Hub)'],
+            ['평시 Upstream', '10.10.1.100:80 (On-Prem VIP)'],
+            ['DR Upstream', '10.200.0.4:30080 (AWS DR)'],
+            ['OS / 상태포트', 'Rocky Linux 8 · :8088 (WG 전용)']
+          ],
+          cmd: 'cat /etc/nginx/conf.d/upstream.conf\nping -c 3 10.200.0.2'
+        },
+        'kt-worker': {
+          tag: 'KT CLOUD · HYBRID WORKER', color: '#38bdf8',
+          name: 'KT Worker (node1)',
+          desc: '온프렘 물리 호스트 s1(30GB RAM) 한계 대응을 위해 WireGuard로 온프렘 k3s 클러스터에 하이브리드 워커 조인을 검증(11/23, RTT 9.9ms)한 예비 노드입니다.',
+          kv: [
+            ['WireGuard IP', '10.200.0.5'],
+            ['검증 RTT', '9.9ms (KT ↔ s1)'],
+            ['역할', '하이브리드 k3s 워커 확장 검증']
+          ],
+          cmd: 'ping -c 3 10.200.0.5\nkubectl get nodes -o wide'
+        },
+        s1: {
+          tag: 'ON-PREM HOST · GATEWAY', color: '#38bdf8',
+          name: 's1 물리 호스트 · VIP 게이트웨이',
+          desc: '온프렘 OpenStack 전체 VM을 호스팅하는 단일 물리 서버이자 NAT 돌파용 발신 WireGuard 종단점입니다. lo VIP(10.10.1.100)로 받은 트래픽을 k8s-cp1로 DNAT합니다.',
+          kv: [
+            ['호스트 사양', 'Ubuntu 26.04 · 20 vCPU / 30GB RAM'],
+            ['WireGuard IP', '10.200.0.2 (wg-kt)'],
+            ['서비스 VIP', '10.10.1.100:80 → .226:30080'],
+            ['vmnet8 GW', '192.168.120.2/24 (MASQUERADE)'],
+            ['자동 복구', 'watchdog 30초 + 정적 라우트 자동복원']
+          ],
+          cmd: 'ip route | grep -E "172.20|10.10.2|10.200"\niptables -t nat -S PREROUTING'
+        },
+        controller: {
+          tag: 'OPENSTACK CONTROL', color: '#60a5fa',
+          name: 'os-controller',
+          desc: 'OpenStack RegionOne의 제어 평면입니다. Keystone, Nova, Glance, Neutron(OVN), Cinder, Horizon을 호스팅하며 compute1/3/4(각 8GB)를 제어합니다.',
+          kv: [
+            ['관리 IP', '192.168.120.160 (ext-net)'],
+            ['메모리', '14GB RAM + 4GB Swap'],
+            ['네트워크 엔진', 'Neutron OVN (3망 격리)'],
+            ['컴퓨트 노드', 'compute1(w1) · compute3(cp1) · compute4(db+wiki)']
+          ],
+          cmd: 'openstack compute service list\nopenstack network list'
+        },
+        'rt-edge': {
+          tag: 'OVN ROUTER', color: '#10b981',
+          name: 'rt-edge (앱망 라우터)',
+          desc: '외부망(ext-net)과 앱망(figteam-net)을 잇는 OVN 라우터입니다. SNAT ON 및 k8s-cp1 대상 Floating IP 1:1 NAT를 처리합니다.',
+          kv: [
+            ['외부 게이트웨이', '192.168.120.202 (SNAT ON)'],
+            ['연결 서브넷', 'figteam-net (172.20.0.1/24)'],
+            ['FIP 매핑', '192.168.120.226 ↔ 172.20.0.86']
+          ],
+          cmd: 'openstack router show rt-edge'
+        },
+        'rt-data': {
+          tag: 'OVN ROUTER · ISOLATED', color: '#f43f5e',
+          name: 'rt-data (DB 격리망 라우터)',
+          desc: 'DB망(data-net)과 앱망·ext-net을 연결하되 SNAT를 비활성화하고 Floating IP를 배정하지 않아, 외부 노출 없이 원본 사설 IP(10.10.2.10) 그대로 복제·라우팅합니다.',
+          kv: [
+            ['외부 게이트웨이', '192.168.120.220 (SNAT OFF)'],
+            ['연결 서브넷', 'data-net (10.10.2.1) · figteam-net (.125)'],
+            ['FIP', '없음 (완전 격리)']
+          ],
+          cmd: 'openstack router show rt-data -c external_gateway_info'
+        },
+        'rt-wiki': {
+          tag: 'OVN ROUTER', color: '#60a5fa',
+          name: 'rt-wiki (위키망 라우터)',
+          desc: '협업 허브 및 설정 위키(wiki-01)가 배치된 wiki-net(10.10.4.0/24) 전용 OVN 라우터입니다.',
+          kv: [
+            ['외부 게이트웨이', '192.168.120.203'],
+            ['연결 서브넷', 'wiki-net (10.10.4.0/24)'],
+            ['FIP 매핑', '192.168.120.230 ↔ 10.10.4.10']
+          ],
+          cmd: 'openstack router show rt-wiki'
+        },
+        'k8s-cp1': {
+          tag: 'K3S SERVER · DB PRIMARY', color: '#10b981',
+          name: 'k8s-cp1 (@compute3)',
+          desc: '온프렘 K3s 컨트롤 플레인이자 앱망의 유일한 Floating IP(.226) 보유 노드입니다. 11/30 역할 전환 이후 minwon-mysql-0 파드가 쓰기 Primary DB를 수행합니다.',
+          kv: [
+            ['사설 / FIP', '172.20.0.86 / 192.168.120.226'],
+            ['하이퍼바이저', 'compute3 (8GB RAM 전담)'],
+            ['앱 진입 포트', 'NodePort 30080 (minwon-app-svc)'],
+            ['DB 쓰기 Primary', 'minwon-mysql-0 · NodePort 30306 (GTID)']
+          ],
+          cmd: 'kubectl get pods,svc -n minwon-sample -o wide'
+        },
+        'k8s-w1': {
+          tag: 'K3S WORKER', color: '#38bdf8',
+          name: 'k8s-w1 (@compute1)',
+          desc: '민원 서비스 애플리케이션 파드(minwon-app ×2)가 실행되는 K3s 워커 노드입니다. 외부 FIP 없이 내부 앱망(172.20.0.180)에서만 동작합니다.',
+          kv: [
+            ['사설 IP', '172.20.0.180 (FIP 없음)'],
+            ['하이퍼바이저', 'compute1 (8GB RAM 전담)'],
+            ['실행 워크로드', 'minwon-app 파드 ×2 (HPA/자가치유)'],
+            ['DB 접속 대상', 'DB_HOST=minwon-mysql (pod Primary)']
+          ],
+          cmd: 'kubectl get pods -n minwon-sample -o wide'
+        },
+        'db-01': {
+          tag: 'ISOLATED DB · BACKUP', color: '#f43f5e',
+          name: 'db-01 (복제 · 백업 전용)',
+          desc: 'DB 격리망(data-net)에 배치된 MySQL 8.4 인스턴스입니다. super_read_only=ON 상태로 pod Primary를 복제하고 AWS DR 체인 복제와 S3 백업을 담당합니다.',
+          kv: [
+            ['사설 IP / 볼륨', '10.10.2.10 (FIP 없음) · Cinder 10GB'],
+            ['하이퍼바이저', 'compute4 (8GB RAM, 98%→63% 완화)'],
+            ['보안그룹 sg-db', 'TCP 3306 = 앱망 · s1 · AWS DR 만 허용'],
+            ['복제 소스', '172.20.0.86:30306 (repl_onprem)'],
+            ['백업', 'Amazon S3 정기 Full + Binlog 업로드']
+          ],
+          cmd: 'mysql -e "SELECT @@super_read_only; SHOW REPLICA STATUS\\G"'
+        },
+        'wiki-01': {
+          tag: 'COLLAB HUB · WIKI', color: '#60a5fa',
+          name: 'wiki-01 (협업 허브 · 위키)',
+          desc: '팀 협업 피드(/api/ai/hub), 설정 포털 문서 버전 관리, Discord 알림 봇, 게스트 링크 검증 및 비밀값 평문 차단 가드를 운영하는 전용 VM입니다.',
+          kv: [
+            ['사설 / FIP', '10.10.4.10 / 192.168.120.230'],
+            ['하이퍼바이저', 'compute4 · m1.wiki (1vCPU / 1GB)'],
+            ['서비스', 'figteam-wiki FastAPI :8080 + Redis'],
+            ['보안그룹', 'sg-wiki']
+          ],
+          cmd: 'systemctl status figteam-wiki figteam-discord-bot'
+        },
+        'aws-ctl': {
+          tag: 'AWS · ORCHESTRATOR', color: '#60a5fa',
+          name: 'aws-ctl (관제 · 자동복구 지휘)',
+          desc: 'AWS에 배치된 중앙 관제 및 자동복구 오케스트레이터입니다. WireGuard(.3)를 통해 온프렘·KT·AWS DR을 감시하고 L2/L3 장애 시 Ansible 플레이북을 자동 실행합니다.',
+          kv: [
+            ['WireGuard IP', '10.200.0.3'],
+            ['핵심 서비스', 'Recovery Orchestrator :8080'],
+            ['관제 스택', 'Prometheus · Grafana · Alertmanager'],
+            ['자동화', 'Ansible (l2_recover / promote_db / switch_edge / failback_db)']
+          ],
+          cmd: 'docker ps\ncurl -s http://10.200.0.3:8080/health'
+        },
+        'aws-dr': {
+          tag: 'AWS · WARM STANDBY', color: '#f59e0b',
+          name: 'aws-dr (DR 클러스터)',
+          desc: '온프렘 전체 장애 시 서비스를 즉시 인계받는 AWS Warm-Standby 클러스터입니다. 평시에는 db-01로부터 실시간 체인 복제를 유지하다가 장애 시 승격됩니다.',
+          kv: [
+            ['WireGuard IP', '10.200.0.4'],
+            ['앱 진입 포트', 'k3s NodePort :30080'],
+            ['DB 복제', 'minwon-mysql-0 (read_only=1, 역터널 :13306)'],
+            ['목표 지표', 'RPO 0 · RTO ≤ 60초']
+          ],
+          cmd: 'kubectl get pods -n minwon-dr -o wide\ncurl -sI http://10.200.0.4:30080/healthz'
+        },
+        'aws-s3': {
+          tag: 'AWS · OBJECT STORAGE', color: '#a78bfa',
+          name: 'Amazon S3 (백업 아카이브)',
+          desc: 'db-01에서 업로드되는 MySQL 전체 덤프 및 증분 binlog를 장기 보관하는 백업 저장소입니다.',
+          kv: [
+            ['업로드 주체', '온프렘 db-01 (10.10.2.10)'],
+            ['보관 대상', 'MySQL Full Backup + Binlog'],
+            ['용도', '시점 복구(PITR) 및 재해 대비 이중 보관']
+          ],
+          cmd: 'aws s3 ls s3://<backup-bucket>/mysql/ --human-readable'
+        }
+      };
+
+      var activePath = 'all';
+      var selectedNode = null;
+
+      var insTitle = document.getElementById('ins-head-title');
+      var insBody = document.getElementById('ins-body');
+      var nodes = Array.prototype.slice.call(document.querySelectorAll('.node'));
+      var edgeGroups = Array.prototype.slice.call(document.querySelectorAll('.edge-group'));
+      var pills = Array.prototype.slice.call(document.querySelectorAll('.pill'));
+
+      function esc(s) {
+        return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+      }
+
+      function renderPathInfo(pathKey) {
+        var info = PATH_INFO[pathKey] || PATH_INFO.all;
+        insTitle.textContent = '트래픽 경로 요약';
+        insBody.innerHTML =
+          '<div class="ins-card">' +
+            '<span class="ins-tag" style="background:' + info.color + '22;color:' + info.color + ';border:1px solid ' + info.color + '55">' + esc(info.tag) + '</span>' +
+            '<div class="ins-name">' + esc(info.title) + '</div>' +
+            '<p class="ins-desc">' + esc(info.desc) + '</p>' +
+          '</div>' +
+          '<div class="ins-card">' +
+            '<div class="sec-title">경로 흐름 (Hop-by-Hop)</div>' +
+            '<ol class="hop-list">' +
+              info.hops.map(function (h, i) {
+                return '<li class="hop-item"><span class="hop-num">' + (i + 1) + '</span><span>' + esc(h) + '</span></li>';
+              }).join('') +
+            '</ol>' +
+          '</div>' +
+          '<div class="ins-card">' +
+            '<div class="sec-title">검증 명령 예시</div>' +
+            '<div class="cmd-box"><button type="button" class="copy-btn" data-copy>복사</button><code>' + esc(info.cmd) + '</code></div>' +
+          '</div>';
+        bindCopy();
+      }
+
+      function renderNodeInfo(nodeId) {
+        var d = NODES[nodeId];
+        if (!d) return renderPathInfo(activePath);
+        insTitle.textContent = '노드 상세 스펙';
+        insBody.innerHTML =
+          '<div class="ins-card">' +
+            '<span class="ins-tag" style="background:' + d.color + '22;color:' + d.color + ';border:1px solid ' + d.color + '55">' + esc(d.tag) + '</span>' +
+            '<div class="ins-name">' + esc(d.name) + '</div>' +
+            '<p class="ins-desc">' + esc(d.desc) + '</p>' +
+          '</div>' +
+          '<div class="ins-card">' +
+            '<div class="sec-title">실측 주소 · 설정</div>' +
+            '<div class="kv-list">' +
+              d.kv.map(function (pair) {
+                return '<div class="kv"><span class="k">' + esc(pair[0]) + '</span><span class="v">' + esc(pair[1]) + '</span></div>';
+              }).join('') +
+            '</div>' +
+          '</div>' +
+          '<div class="ins-card">' +
+            '<div class="sec-title">점검 명령</div>' +
+            '<div class="cmd-box"><button type="button" class="copy-btn" data-copy>복사</button><code>' + esc(d.cmd) + '</code></div>' +
+          '</div>';
+        bindCopy();
+      }
+
+      function bindCopy() {
+        var btns = insBody.querySelectorAll('[data-copy]');
+        btns.forEach(function (btn) {
+          btn.addEventListener('click', function () {
+            var code = btn.parentElement.querySelector('code');
+            if (!code) return;
+            navigator.clipboard.writeText(code.textContent).then(function () {
+              btn.textContent = '복사됨';
+              setTimeout(function () { btn.textContent = '복사'; }, 1200);
+            }).catch(function () {});
+          });
+        });
+      }
+
+      function applyFilter(pathKey) {
+        activePath = pathKey;
+        pills.forEach(function (p) {
+          p.classList.toggle('active', p.getAttribute('data-path') === pathKey);
+        });
+        nodes.forEach(function (n) {
+          var list = (n.getAttribute('data-paths') || '').split(',');
+          var match = pathKey === 'all' || list.indexOf(pathKey) >= 0;
+          n.classList.toggle('dim', !match);
+          n.classList.toggle('hl', pathKey !== 'all' && match);
+        });
+        edgeGroups.forEach(function (g) {
+          var list = (g.getAttribute('data-paths') || '').split(',');
+          var match = pathKey === 'all' || list.indexOf(pathKey) >= 0;
+          g.classList.toggle('dim', !match);
+          var p = g.querySelector('.edge');
+          if (p) {
+            p.classList.toggle('hl', pathKey !== 'all' && match);
+            p.classList.toggle('flow', pathKey !== 'all' && match);
+          }
+        });
+        if (!selectedNode) renderPathInfo(pathKey);
+      }
+
+      function selectNode(nodeId) {
+        selectedNode = nodeId;
+        nodes.forEach(function (n) {
+          n.classList.toggle('selected', n.getAttribute('data-id') === nodeId);
+        });
+        if (nodeId) renderNodeInfo(nodeId);
+        else renderPathInfo(activePath);
+      }
+
+      pills.forEach(function (p) {
+        p.addEventListener('click', function () {
+          selectedNode = null;
+          nodes.forEach(function (n) { n.classList.remove('selected'); });
+          applyFilter(p.getAttribute('data-path'));
+        });
+      });
+
+      nodes.forEach(function (n) {
+        n.addEventListener('click', function (ev) {
+          ev.stopPropagation();
+          selectNode(n.getAttribute('data-id'));
+        });
+      });
+
+      document.getElementById('btn-ins-reset').addEventListener('click', function () {
+        selectNode(null);
+      });
+
+      // PAN & ZOOM
+      var svg = document.getElementById('topo-svg');
+      var stage = document.getElementById('stage-wrap');
+      var VB0 = { x: 0, y: 0, w: 1600, h: 860 };
+      var vb = { x: 0, y: 0, w: 1600, h: 860 };
+      var zoomBtn = document.getElementById('btn-zoom-reset');
+
+      function updateVB() {
+        svg.setAttribute('viewBox', vb.x.toFixed(1) + ' ' + vb.y.toFixed(1) + ' ' + vb.w.toFixed(1) + ' ' + vb.h.toFixed(1));
+        zoomBtn.textContent = Math.round((VB0.w / vb.w) * 100) + '%';
+      }
+
+      function zoomAt(factor, cx, cy) {
+        var nw = Math.max(VB0.w * 0.4, Math.min(VB0.w * 1.4, vb.w * factor));
+        var nh = nw * (VB0.h / VB0.w);
+        var rx = (cx - vb.x) / vb.w;
+        var ry = (cy - vb.y) / vb.h;
+        vb.x = cx - rx * nw;
+        vb.y = cy - ry * nh;
+        vb.w = nw;
+        vb.h = nh;
+        updateVB();
+      }
+
+      stage.addEventListener('wheel', function (e) {
+        e.preventDefault();
+        var rect = svg.getBoundingClientRect();
+        var mx = vb.x + ((e.clientX - rect.left) / rect.width) * vb.w;
+        var my = vb.y + ((e.clientY - rect.top) / rect.height) * vb.h;
+        zoomAt(e.deltaY > 0 ? 1.12 : 0.89, mx, my);
+      }, { passive: false });
+
+      var dragging = false, sx = 0, sy = 0, svx = 0, svy = 0;
+      stage.addEventListener('mousedown', function (e) {
+        if (e.target.closest('.node')) return;
+        dragging = true;
+        sx = e.clientX; sy = e.clientY;
+        svx = vb.x; svy = vb.y;
+      });
+      window.addEventListener('mousemove', function (e) {
+        if (!dragging) return;
+        var rect = svg.getBoundingClientRect();
+        vb.x = svx - ((e.clientX - sx) / rect.width) * vb.w;
+        vb.y = svy - ((e.clientY - sy) / rect.height) * vb.h;
+        updateVB();
+      });
+      window.addEventListener('mouseup', function () { dragging = false; });
+
+      document.getElementById('btn-zoom-in').addEventListener('click', function () {
+        zoomAt(0.84, vb.x + vb.w / 2, vb.y + vb.h / 2);
+      });
+      document.getElementById('btn-zoom-out').addEventListener('click', function () {
+        zoomAt(1.18, vb.x + vb.w / 2, vb.y + vb.h / 2);
+      });
+      zoomBtn.addEventListener('click', function () {
+        vb = { x: VB0.x, y: VB0.y, w: VB0.w, h: VB0.h };
+        updateVB();
+      });
+
+      // Init (URL hash/query 지원: ?path=failover 등)
+      var qs = new URLSearchParams(location.search);
+      var initPath = qs.get('path');
+      applyFilter(PATH_INFO[initPath] ? initPath : 'all');
+      updateVB();
+    })();
+  </script>
+</body>
+</html>
