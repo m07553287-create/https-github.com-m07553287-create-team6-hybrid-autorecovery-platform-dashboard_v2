@@ -297,6 +297,117 @@
     position: relative;
     opacity: 1;
     transition: opacity 0.15s ease-out;
+    overflow: hidden;
+  }
+  .slide-content.custom-slide-mode {
+    padding: 0 !important;
+    background: #000 !important;
+  }
+  .slide-stage-outer {
+    width: 100%;
+    height: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: #000;
+    position: relative;
+    overflow: hidden;
+  }
+  .slide-media-stage {
+    position: relative;
+    flex-shrink: 0;
+    background: #000;
+    box-shadow: 0 0 35px rgba(0,0,0,0.85);
+    overflow: hidden;
+  }
+  .slide-media-stage > img.slide-bg-img {
+    width: 100%;
+    height: 100%;
+    display: block;
+    object-fit: fill;
+    user-select: none;
+    -webkit-user-drag: none;
+  }
+  .slide-media-box {
+    position: absolute;
+    z-index: 20;
+    background: #000;
+    overflow: hidden;
+    border-radius: 2px;
+    box-shadow: 0 4px 18px rgba(0,0,0,0.45);
+  }
+  .slide-media-box video,
+  .slide-media-box iframe {
+    width: 100%;
+    height: 100%;
+    display: block;
+    border: 0;
+    background: #000;
+    object-fit: contain;
+  }
+  .media-sync-bar {
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    z-index: 30;
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    background: rgba(2, 6, 23, 0.82);
+    border: 1px solid rgba(56, 189, 248, 0.45);
+    border-radius: 999px;
+    padding: 4px 8px;
+    backdrop-filter: blur(4px);
+    opacity: 0.92;
+    transition: opacity 0.2s;
+  }
+  .media-sync-bar button {
+    background: #1e293b;
+    border: 1px solid #334155;
+    color: #f1f5f9;
+    padding: 3px 8px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 700;
+    cursor: pointer;
+    line-height: 1.2;
+  }
+  .media-sync-bar button:hover { background: #2563eb; border-color: #3b82f6; color: #fff; }
+  .media-sync-bar .m-tag {
+    font-size: 10.5px;
+    font-weight: 800;
+    color: #38bdf8;
+    padding: 0 4px;
+    white-space: nowrap;
+  }
+  body.zep-cast-mode .media-sync-bar,
+  body.zep-clean-mode .media-sync-bar {
+    display: none !important;
+  }
+  .unmute-pill {
+    position: absolute;
+    bottom: 14px;
+    right: 14px;
+    z-index: 35;
+    background: rgba(245, 158, 11, 0.95);
+    border: 1px solid #fde68a;
+    color: #020617;
+    padding: 7px 14px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 800;
+    cursor: pointer;
+    box-shadow: 0 6px 20px rgba(0,0,0,0.65);
+    display: none;
+  }
+  .thumb-vid-tag {
+    font-size: 10px;
+    background: rgba(245, 158, 11, 0.22);
+    color: #fbbf24;
+    border: 1px solid rgba(245, 158, 11, 0.45);
+    border-radius: 4px;
+    padding: 0 3px;
+    line-height: 1.3;
   }
   .slide-content.fade-out {
     opacity: 0.1;
@@ -570,7 +681,7 @@
   <!-- 발표자 스피커 노트 -->
   <div class="notes-drawer">
     <div>💡 <b>발표 멘트 요약</b>: <span id="speaker-note" class="notes-text">-</span></div>
-    <div style="font-size:11px; color:#64748b;">방향키(←, →), Space, H(ZEP모드), F(전체화면)</div>
+    <div style="font-size:11px; color:#64748b;">방향키(←, →), Space, P(동영상 재생/정지), H(ZEP모드), F(전체화면)</div>
   </div>
 
   <!-- 하단 썸네일 스트립 -->
@@ -621,6 +732,7 @@
     <div id="deck-list-container" style="max-height:360px; overflow-y:auto; padding-right:4px;">
       <!-- JS로 덱 카드 목록 렌더링 -->
     </div>
+    <input type="file" id="bg-pdf-input" accept=".pdf" style="display:none;" onchange="handleReplaceBgFile(this)">
 
     <div style="display:flex; justify-content:space-between; align-items:center; margin-top:16px; border-top:1px solid #1e293b; padding-top:14px;">
       <button class="nav-btn" onclick="openUploadModal(); closeDeckModal();" style="background:#0284c7; border-color:#38bdf8; color:#fff;">📤 새 자료 업로드하기</button>
@@ -756,7 +868,10 @@ let totalSlides = 3;
 let activeDeckId = 'default';
 let activeDeckName = '🌟 [테스트] 팀6 시연 슬라이드 (3장)';
 let activeDeckType = 'builtin';
+let activeDeckVersion = 0;
+let activeAspectRatio = 16 / 9;
 let customSlides = [];
+let deckMedia = [];
 let isSyncOn = true;
 let isLaserActive = false;
 let myName = localStorage.getItem('figteam_ppt_name') || '';
@@ -769,11 +884,180 @@ let lastServerSlide = 1;
 let isZepMode = false;
 let selectedUploadFiles = [];
 let userActionLockUntil = 0; // 사용자 조작 시 서버 폴링에 의한 핑퐁(왔다갔다) 방지 락
+let localMediaLockUntil = 0; // 동영상 재생/정지/탐색 직후 서버 에코 방지 락
+let applyingRemoteMedia = false;
+let lastYtSyncStamp = '';
+let replaceBgTargetDeckId = '';
 
-// 슬라이드 렌더링 함수 (즉각적 렌더링으로 깜빡임 제거)
+function fitSlideStage() {
+  const outer = document.getElementById('slide-stage-outer');
+  const stage = document.getElementById('slide-media-stage');
+  if (!outer || !stage) return;
+  const img = stage.querySelector('img.slide-bg-img');
+  const ar = (img && img.naturalWidth && img.naturalHeight)
+    ? (img.naturalWidth / img.naturalHeight)
+    : (activeAspectRatio || (16 / 9));
+  const ow = outer.clientWidth;
+  const oh = outer.clientHeight;
+  if (!ow || !oh) return;
+  let w, h;
+  if (ow / oh > ar) {
+    h = oh;
+    w = oh * ar;
+  } else {
+    w = ow;
+    h = ow / ar;
+  }
+  stage.style.width = w + 'px';
+  stage.style.height = h + 'px';
+}
+window.addEventListener('resize', fitSlideStage);
+document.addEventListener('fullscreenchange', () => setTimeout(fitSlideStage, 60));
+
+function canControlNow() {
+  if (isGuestCastMode) return false;
+  if (!presenterLock) return true;
+  return Boolean(myName && myName === currentPresenter);
+}
+
+async function broadcastMediaSync(mediaId, playing, timeSec) {
+  if (isGuestCastMode || applyingRemoteMedia) return;
+  if (!canControlNow()) return;
+  localMediaLockUntil = Date.now() + 1200;
+  try {
+    await fetch('/api/ppt/action', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: 'media_sync',
+        slide: currentSlide,
+        media_id: mediaId,
+        playing: !!playing,
+        time: Number(timeSec || 0),
+        actor: myName || currentPresenter || '발표자'
+      })
+    });
+  } catch (e) {}
+}
+
+function sendYtCommand(iframeEl, func, args = []) {
+  if (!iframeEl || !iframeEl.contentWindow) return;
+  try {
+    iframeEl.contentWindow.postMessage(JSON.stringify({ event: 'command', func, args }), '*');
+  } catch (e) {}
+}
+
+function controlSlideMedia(mediaId, kind, cmd) {
+  if (!canControlNow()) {
+    showPptToast(`현재 진행자는 [${currentPresenter}] 입니다. 동영상 동기 제어는 [🎤 진행자 선택] 후 가능합니다.`, true);
+    return;
+  }
+  if (kind === 'video') {
+    const vid = document.getElementById('ppt-vid-' + mediaId);
+    if (!vid) return;
+    if (cmd === 'restart') {
+      vid.currentTime = 0;
+      vid.play().catch(() => {});
+      broadcastMediaSync(mediaId, true, 0);
+    } else if (cmd === 'toggle') {
+      if (vid.paused) {
+        vid.play().catch(() => {});
+        broadcastMediaSync(mediaId, true, vid.currentTime || 0);
+      } else {
+        vid.pause();
+        broadcastMediaSync(mediaId, false, vid.currentTime || 0);
+      }
+    }
+  } else if (kind === 'youtube') {
+    const ifr = document.getElementById('ppt-yt-' + mediaId);
+    if (!ifr) return;
+    if (cmd === 'play') {
+      sendYtCommand(ifr, 'playVideo');
+      broadcastMediaSync(mediaId, true, 0);
+      showPptToast('▶ YouTube 전체 화면 동시 재생 신호 전송');
+    } else if (cmd === 'pause') {
+      sendYtCommand(ifr, 'pauseVideo');
+      broadcastMediaSync(mediaId, false, 0);
+    } else if (cmd === 'restart') {
+      sendYtCommand(ifr, 'seekTo', [0, true]);
+      sendYtCommand(ifr, 'playVideo');
+      broadcastMediaSync(mediaId, true, 0);
+    }
+  }
+}
+
+function unmuteVideoOverlay(mediaId) {
+  const vid = document.getElementById('ppt-vid-' + mediaId);
+  const pill = document.getElementById('unmute-pill-' + mediaId);
+  if (vid) {
+    vid.muted = false;
+    vid.volume = 1.0;
+    if (vid.paused) vid.play().catch(() => {});
+  }
+  if (pill) pill.style.display = 'none';
+}
+
+function applyRemoteMediaState(ms, serverNow) {
+  if (!ms || Number(ms.slide) !== Number(currentSlide) || !ms.media_id) return;
+  if (!isSyncOn && !isGuestCastMode) return;
+  if (Date.now() < localMediaLockUntil && !isGuestCastMode) return;
+
+  const vid = document.getElementById('ppt-vid-' + ms.media_id);
+  if (vid) {
+    const elapsed = ms.playing && serverNow && ms.updated_at ? Math.max(0, serverNow - ms.updated_at) : 0;
+    const targetTime = Math.max(0, Number(ms.time || 0) + elapsed);
+    applyingRemoteMedia = true;
+    try {
+      if (vid.readyState >= 1) {
+        const dur = isFinite(vid.duration) && vid.duration > 0 ? vid.duration : targetTime;
+        const clamped = Math.min(targetTime, Math.max(0, dur - 0.1));
+        if (Math.abs((vid.currentTime || 0) - clamped) > 1.2) {
+          vid.currentTime = clamped;
+        }
+      }
+      if (ms.playing) {
+        if (vid.paused) {
+          const p = vid.play();
+          if (p && typeof p.catch === 'function') {
+            p.catch(() => {
+              // 브라우저 자동재생 정책으로 소리 있는 재생이 막힌 경우 음소거 후 재생 + 소리 켜기 버튼 표시
+              vid.muted = true;
+              vid.play().catch(() => {});
+              const pill = document.getElementById('unmute-pill-' + ms.media_id);
+              if (pill) pill.style.display = 'inline-block';
+            });
+          }
+        }
+      } else if (!vid.paused) {
+        vid.pause();
+      }
+    } finally {
+      setTimeout(() => { applyingRemoteMedia = false; }, 180);
+    }
+    return;
+  }
+
+  const ifr = document.getElementById('ppt-yt-' + ms.media_id);
+  if (ifr && ms.updated_at) {
+    const stamp = `${ms.media_id}:${ms.playing}:${ms.updated_at}`;
+    if (stamp !== lastYtSyncStamp) {
+      lastYtSyncStamp = stamp;
+      if (ms.playing) {
+        if (isGuestCastMode) sendYtCommand(ifr, 'mute');
+        if (ms.time && ms.time > 0) sendYtCommand(ifr, 'seekTo', [Math.floor(ms.time), true]);
+        sendYtCommand(ifr, 'playVideo');
+      } else {
+        sendYtCommand(ifr, 'pauseVideo');
+      }
+    }
+  }
+}
+
+// 슬라이드 렌더링 함수 (실제 PPTX 레이아웃 좌표에 동영상 오버레이 지원)
 function renderSlide(idx) {
   if (idx < 1 || idx > totalSlides) return;
   currentSlide = idx;
+  lastYtSyncStamp = '';
 
   const curNumEl = document.getElementById('cur-slide-num');
   const totalNumEl = document.getElementById('total-slide-num');
@@ -784,15 +1068,84 @@ function renderSlide(idx) {
   if (!container) return;
 
   if (activeDeckType === 'custom' && customSlides && customSlides.length > 0) {
+    container.classList.add('custom-slide-mode');
     const slideUrl = customSlides[idx - 1];
+    const slideMedia = (deckMedia || []).filter(m => Number(m.slide) === Number(idx));
     const noteEl = document.getElementById('speaker-note');
-    if (noteEl) noteEl.innerText = `슬라이드 ${idx} / ${totalSlides} · 자료: ${activeDeckName}`;
+    if (noteEl) {
+      const mHint = slideMedia.length > 0 ? ` · 🎬 동영상 ${slideMedia.length}개 포함 (P키 또는 ▶ 클릭으로 전체 동기 재생)` : '';
+      noteEl.innerText = `슬라이드 ${idx} / ${totalSlides} · 자료: ${activeDeckName}${mHint}`;
+    }
+
+    const mediaOverlaysHtml = slideMedia.map(m => {
+      const boxStyle = `left:${m.left}%; top:${m.top}%; width:${m.width}%; height:${m.height}%;`;
+      if (m.kind === 'youtube' && m.youtube_id) {
+        const ytSrc = `https://www.youtube.com/embed/${encodeURIComponent(m.youtube_id)}?enablejsapi=1&rel=0&modestbranding=1&playsinline=1&origin=${encodeURIComponent(location.origin)}`;
+        return `
+          <div class="slide-media-box" style="${boxStyle}" onclick="event.stopPropagation()" ondblclick="event.stopPropagation()">
+            <iframe id="ppt-yt-${m.id}" data-media-id="${m.id}" src="${ytSrc}" allow="autoplay; fullscreen; encrypted-media; picture-in-picture" allowfullscreen></iframe>
+            <div class="media-sync-bar">
+              <span class="m-tag">🎬 YouTube</span>
+              <button type="button" onclick="controlSlideMedia('${m.id}','youtube','play')" title="ZEP·참가자 화면 동시 재생">▶ 동기재생</button>
+              <button type="button" onclick="controlSlideMedia('${m.id}','youtube','pause')" title="전체 일시정지">⏸ 정지</button>
+              <button type="button" onclick="controlSlideMedia('${m.id}','youtube','restart')" title="처음부터 재생">↺</button>
+            </div>
+          </div>
+        `;
+      }
+      const ctrlAttr = isGuestCastMode ? '' : 'controls';
+      const posterAttr = m.poster ? `poster="${m.poster}"` : '';
+      return `
+        <div class="slide-media-box" style="${boxStyle}" onclick="event.stopPropagation()" ondblclick="event.stopPropagation()">
+          <video id="ppt-vid-${m.id}" data-media-id="${m.id}" src="${m.src}" ${posterAttr} playsinline preload="metadata" ${ctrlAttr}></video>
+          <div class="media-sync-bar">
+            <span class="m-tag">🎬 PPTX 동영상</span>
+            <button type="button" onclick="controlSlideMedia('${m.id}','video','toggle')" title="진행자 재생/정지 동기화 (P)">▶/⏸ 동기화</button>
+            <button type="button" onclick="controlSlideMedia('${m.id}','video','restart')" title="처음부터 재생">↺</button>
+          </div>
+          <button type="button" class="unmute-pill" id="unmute-pill-${m.id}" onclick="unmuteVideoOverlay('${m.id}')">🔊 소리 켜기</button>
+        </div>
+      `;
+    }).join('');
+
     container.innerHTML = `
-      <div style="width:100%; height:100%; display:flex; align-items:center; justify-content:center; background:#000;">
-        <img src="${slideUrl}" alt="슬라이드 ${idx}" style="max-width:100%; max-height:100%; object-fit:contain; box-shadow:0 0 35px rgba(0,0,0,0.85);" />
+      <div class="slide-stage-outer" id="slide-stage-outer">
+        <div class="slide-media-stage" id="slide-media-stage">
+          <img class="slide-bg-img" src="${slideUrl}" alt="슬라이드 ${idx}" onload="fitSlideStage()" />
+          ${mediaOverlaysHtml}
+        </div>
       </div>
     `;
+    fitSlideStage();
+
+    // <video> 요소에 진행자 동기화 이벤트 바인딩
+    slideMedia.forEach(m => {
+      if (m.kind !== 'video') return;
+      const vid = document.getElementById('ppt-vid-' + m.id);
+      if (!vid) return;
+      let lastSyncSent = 0;
+      vid.addEventListener('play', () => {
+        if (applyingRemoteMedia) return;
+        broadcastMediaSync(m.id, true, vid.currentTime || 0);
+      });
+      vid.addEventListener('pause', () => {
+        if (applyingRemoteMedia || vid.ended) return;
+        broadcastMediaSync(m.id, false, vid.currentTime || 0);
+      });
+      vid.addEventListener('seeked', () => {
+        if (applyingRemoteMedia) return;
+        const now = Date.now();
+        if (now - lastSyncSent < 250) return;
+        lastSyncSent = now;
+        broadcastMediaSync(m.id, !vid.paused, vid.currentTime || 0);
+      });
+      vid.addEventListener('ended', () => {
+        if (applyingRemoteMedia) return;
+        broadcastMediaSync(m.id, false, vid.duration || vid.currentTime || 0);
+      });
+    });
   } else {
+    container.classList.remove('custom-slide-mode');
     const s = SLIDES[idx - 1] || SLIDES[0];
     const noteEl = document.getElementById('speaker-note');
     if (noteEl) noteEl.innerText = s.note || '-';
@@ -814,6 +1167,9 @@ function renderSlide(idx) {
   // 썸네일 활성화 상태 동기화
   document.querySelectorAll('.thumb-item').forEach((el, i) => {
     el.classList.toggle('active', i + 1 === idx);
+    if (i + 1 === idx && el.scrollIntoView) {
+      el.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+    }
   });
 }
 
@@ -821,12 +1177,15 @@ function renderSlide(idx) {
 function initThumbnails() {
   const bar = document.getElementById('thumb-bar');
   if (activeDeckType === 'custom' && customSlides && customSlides.length > 0) {
-    bar.innerHTML = customSlides.map((url, i) =>
-      `<div class="thumb-item ${i + 1 === currentSlide ? 'active' : ''}" onclick="goToSlide(${i + 1}, true)" style="display:inline-flex; align-items:center; gap:6px;">
-        <img src="${url}" style="height:22px; width:38px; object-fit:cover; border-radius:3px; background:#000;">
-        <span>${i + 1}p</span>
-      </div>`
-    ).join('');
+    const mediaSlides = new Set((deckMedia || []).map(m => Number(m.slide)));
+    bar.innerHTML = customSlides.map((url, i) => {
+      const pnum = i + 1;
+      const vidBadge = mediaSlides.has(pnum) ? '<span class="thumb-vid-tag" title="동영상 포함 슬라이드">🎬</span>' : '';
+      return `<div class="thumb-item ${pnum === currentSlide ? 'active' : ''}" onclick="goToSlide(${pnum}, true)" style="display:inline-flex; align-items:center; gap:5px;">
+        <img src="${url}" loading="lazy" style="height:22px; width:38px; object-fit:cover; border-radius:3px; background:#000;">
+        <span>${pnum}p</span>${vidBadge}
+      </div>`;
+    }).join('');
   } else {
     bar.innerHTML = SLIDES.map(s => 
       `<div class="thumb-item ${s.num === currentSlide ? 'active' : ''}" onclick="goToSlide(${s.num}, true)">
@@ -923,6 +1282,7 @@ function prevSlide() {
 function toggleZepMode() {
   isZepMode = !isZepMode;
   document.body.classList.toggle('zep-clean-mode', isZepMode);
+  setTimeout(fitSlideStage, 50);
 }
 
 // 발표자 변경 모달 제어
@@ -990,6 +1350,8 @@ function renderDeckList(decks) {
 
   container.innerHTML = decks.map(d => {
     const isCurrent = (d.id === activeDeckId);
+    const mCount = Number(d.media_count || (d.media ? d.media.length : 0));
+    const safeName = String(d.name || '').replace(/'/g, '');
     return `
       <div class="deck-item ${isCurrent ? 'active-deck' : ''}">
         <div>
@@ -998,23 +1360,79 @@ function renderDeckList(decks) {
           </div>
           <div style="font-size:11.5px; color:#94a3b8;">
             <span style="background:#334155; color:#e2e8f0; padding:2px 6px; border-radius:4px; font-weight:bold;">${d.slides_count}장</span>
+            ${mCount > 0 ? `<span style="background:rgba(245,158,11,0.2); color:#fbbf24; padding:2px 6px; border-radius:4px; font-weight:bold; margin-left:4px;">🎬 동영상 ${mCount}개</span>` : ''}
             · 등록: ${d.created_at || '-'}
             ${d.type === 'builtin' ? '· <span style="color:#10b981;">내장 템플릿</span>' : '· <span style="color:#f59e0b;">사용자 업로드</span>'}
+            ${d.bg_source === 'pdf_override' ? '· <span style="color:#38bdf8;">PDF 고화질 배경</span>' : ''}
           </div>
         </div>
-        <div style="display:flex; align-items:center; gap:6px;">
+        <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap; justify-content:flex-end;">
           ${isCurrent 
             ? '<span style="font-size:12px; font-weight:bold; color:#10b981; padding:6px 12px; background:rgba(16,185,129,0.15); border-radius:6px;">🟢 현재 발표 중</span>'
             : `<button class="nav-btn primary" onclick="selectDeck('${d.id}')" style="font-size:12px; padding:6px 12px;">선택하여 발표 ▶</button>`
           }
+          ${d.has_source_pptx
+            ? `<button class="nav-btn" onclick="triggerReplaceBg('${d.id}')" style="font-size:11px; padding:6px 8px;" title="Canva/PowerPoint에서 저장한 원본 PDF로 배경만 덮어쓰기 (동영상·좌표 유지)">🖼 PDF배경</button>
+               <button class="nav-btn" onclick="reprocessDeck('${d.id}')" style="font-size:11px; padding:6px 8px;" title="서버 최신 폰트·미디어 추출로 PPTX 다시 변환">🔄 재변환</button>`
+            : ''
+          }
           ${d.type !== 'builtin'
-            ? `<button class="nav-btn" onclick="deleteDeck('${d.id}', '${String(d.name || '').replace(/'/g, '')}')" style="font-size:11.5px; padding:6px 9px; background:#3f1d2e; border-color:#be123c; color:#fda4af;" title="이 업로드 자료 삭제">🗑</button>`
+            ? `<button class="nav-btn" onclick="deleteDeck('${d.id}', '${safeName}')" style="font-size:11.5px; padding:6px 9px; background:#3f1d2e; border-color:#be123c; color:#fda4af;" title="이 업로드 자료 삭제">🗑</button>`
             : ''
           }
         </div>
       </div>
     `;
   }).join('');
+}
+
+async function reprocessDeck(deckId) {
+  showPptToast('⏳ PPTX 최신 폰트·동영상 재변환 중... (슬라이드 수에 따라 10~40초 소요)');
+  try {
+    const res = await fetch('/api/ppt/decks/reprocess', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ deck_id: deckId, re_render: true })
+    });
+    const d = await res.json();
+    if (d.status === 'ok') {
+      showPptToast(`✅ 재변환 완료 (${d.slides_count}장 · 동영상 ${d.media_count}개)`);
+      await openDeckModal();
+      await pollPptState();
+    } else {
+      alert('재변환 실패: ' + (d.message || '오류'));
+    }
+  } catch (e) {
+    alert('재변환 통신 오류: ' + e.message);
+  }
+}
+
+function triggerReplaceBg(deckId) {
+  replaceBgTargetDeckId = deckId;
+  const inp = document.getElementById('bg-pdf-input');
+  if (inp) { inp.value = ''; inp.click(); }
+}
+
+async function handleReplaceBgFile(inputEl) {
+  const f = inputEl && inputEl.files && inputEl.files[0];
+  if (!f || !replaceBgTargetDeckId) return;
+  showPptToast('⏳ 고화질 PDF 배경 적용 중... (PPTX 동영상·좌표는 그대로 유지됩니다)');
+  try {
+    const fd = new FormData();
+    fd.append('deck_id', replaceBgTargetDeckId);
+    fd.append('file', f, f.name);
+    const res = await fetch('/api/ppt/decks/replace-bg', { method: 'POST', body: fd });
+    const d = await res.json();
+    if (d.status === 'ok') {
+      showPptToast(`✅ PDF 배경 덮어쓰기 완료 (${d.slides_count}장 · 동영상 ${d.media_count}개 유지)`);
+      await openDeckModal();
+      await pollPptState();
+    } else {
+      alert('PDF 배경 적용 실패: ' + (d.message || '오류'));
+    }
+  } catch (e) {
+    alert('PDF 배경 통신 오류: ' + e.message);
+  }
 }
 
 async function deleteDeck(deckId, name) {
@@ -1145,7 +1563,7 @@ async function submitUpload() {
     if (d.status === 'ok') {
       statusEl.style.background = 'rgba(16,185,129,0.15)';
       statusEl.style.color = '#34d399';
-      statusEl.innerHTML = `✅ 변환 완료! 총 ${d.total_slides}장 슬라이드가 즉시 활성화되었습니다.`;
+      statusEl.innerHTML = `✅ 변환 완료! 총 ${d.total_slides}장 슬라이드${d.media_count ? ` (🎬 동영상 ${d.media_count}개 자동 매핑)` : ''}가 즉시 활성화되었습니다.`;
       setTimeout(async () => {
         closeUploadModal();
         btn.disabled = false;
@@ -1238,8 +1656,18 @@ function toggleFullscreen() {
 
 // 키보드 단축키 지원 (발표자/진행자 최적화)
 window.addEventListener('keydown', (e) => {
-  if (e.target.tagName === 'INPUT') return;
+  if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+  if (e.key === 'p' || e.key === 'P') {
+    const firstM = (deckMedia || []).find(m => Number(m.slide) === Number(currentSlide));
+    if (firstM) {
+      e.preventDefault();
+      controlSlideMedia(firstM.id, firstM.kind, firstM.kind === 'video' ? 'toggle' : 'play');
+    }
+    return;
+  }
+  if (e.target.tagName === 'VIDEO' && e.key === ' ') return;
   if (e.key === 'ArrowRight' || e.key === 'PageDown' || e.key === ' ') {
+    if (e.key === ' ') e.preventDefault();
     nextSlide();
   } else if (e.key === 'ArrowLeft' || e.key === 'PageUp') {
     prevSlide();
@@ -1268,12 +1696,16 @@ async function pollPptState() {
     const pcEl = document.getElementById('part-count-badge');
     if (pcEl && d.participants_count) pcEl.innerText = '👥 ' + d.participants_count + '명';
 
-    // 2. 덱(프레젠테이션) 변경 감지 시 즉시 전체 교체
-    if (d.active_deck_id && d.active_deck_id !== activeDeckId) {
+    // 2. 덱(프레젠테이션) 변경 또는 재변환(version 변경) 감지 시 즉시 전체 교체
+    const srvVer = Number(d.deck_version || 0);
+    if ((d.active_deck_id && d.active_deck_id !== activeDeckId) || (srvVer && srvVer !== activeDeckVersion)) {
       activeDeckId = d.active_deck_id;
+      activeDeckVersion = srvVer;
       activeDeckName = d.active_deck_name || '프레젠테이션';
       activeDeckType = d.active_deck_type || 'custom';
+      activeAspectRatio = Number(d.aspect_ratio || (16 / 9));
       customSlides = d.slides || [];
+      deckMedia = d.media || [];
       totalSlides = d.total_slides || (activeDeckType === 'custom' ? customSlides.length : SLIDES.length);
 
       const deckLabel = document.getElementById('current-deck-label');
@@ -1292,7 +1724,12 @@ async function pollPptState() {
       }
     }
 
-    // 4. 레이저 포인터 수신 렌더링
+    // 4. 동영상 재생/일시정지/시점 동기화 반영
+    if (d.media_state) {
+      applyRemoteMediaState(d.media_state, d.server_now);
+    }
+
+    // 5. 레이저 포인터 수신 렌더링
     if (!isLaserActive && d.laser && d.laser.active) {
       const dot = document.getElementById('laser-dot');
       dot.style.display = 'block';
