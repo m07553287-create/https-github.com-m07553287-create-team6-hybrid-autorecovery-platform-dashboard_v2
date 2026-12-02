@@ -383,7 +383,12 @@
   /* ===== 웹 시연 임베드 (송출 화면 A: iframe / 진행자·팀원: 원격 컨트롤 패널) ===== */
   .ppt-web-layer { position: absolute; inset: 0; z-index: 30; background: #0d1626; visibility: hidden; pointer-events: none; }
   .ppt-web-layer.show { visibility: visible; pointer-events: auto; }
+  .ppt-web-layer { overflow: hidden; }
   .ppt-web-layer iframe { width: 100%; height: 100%; border: 0; display: block; }
+  .slide-web-ph { position: absolute; z-index: 5; background: #0d1626; border: 2px dashed #19b8c4; border-radius: 8px;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; color: #7fe3ea; text-align: center; }
+  .slide-web-ph span { font-size: clamp(14px, 2.2vw, 30px); font-weight: 800; }
+  .slide-web-ph small { font-size: clamp(10px, 1vw, 15px); color: #8fa3bf; }
   .ppt-web-panel { position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%); z-index: 31; width: min(760px, 92%);
     background: rgba(13, 22, 38, .94); border: 1px solid #19b8c4; border-radius: 12px; padding: 14px 18px; color: #e6edf7;
     box-shadow: 0 10px 30px rgba(0,0,0,.55); display: none; font-size: 14px; }
@@ -2436,8 +2441,21 @@ function mountYouTubePlayer(m) {
 // ===== 웹 시연 임베드 =====
 // 송출 화면(?view=zep)만 iframe 을 띄우고 소리를 낸다(ZEP 로 송출). 진행자·팀원 화면은 원격 컨트롤 패널만 본다.
 // iframe 은 덱에 임베드가 있으면 미리 로드해 둔다(터미널 연결 대기 시간 제거). 같은 사이트 경로만 허용(서버 검증).
-let webEmbedMap = {}, webCmd = { id: 0 }, webStatus = {}, lastWebCmdId = -1;
-function webEmbedFor(idx) { return webEmbedMap[String(idx)] || ''; }
+// 대상: ① PPTX 도형 안 'WEP_CLIP01' 문구 → 그 도형 영역(web_slots, 주소는 web_clips) ② 🖥 웹 시연 버튼 수동 연결(슬라이드 전체)
+let webEmbedMap = {}, webSlots = [], webClips = {}, webStatus = {}, lastWebCmdId = -1;
+const WEB_FULL_BOX = { left: 0, top: 0, width: 100, height: 100 };
+function webEmbedFor(idx) {
+  const manual = webEmbedMap[String(idx)];
+  if (manual) return { url: manual, box: WEB_FULL_BOX, label: '수동 연결' };
+  const s = (webSlots || []).find(w => Number(w.slide) === Number(idx) && webClips[w.clip]);
+  return s ? { url: webClips[s.clip], box: s, label: s.clip } : null;
+}
+function webFirstEmbed() {
+  const keys = Object.keys(webEmbedMap);
+  if (keys.length) return webEmbedFor(keys[0]);
+  const s = (webSlots || []).find(w => webClips[w.clip]);
+  return s ? webEmbedFor(s.slide) : null;
+}
 function webBridge() {
   const f = document.querySelector('#ppt-web-layer iframe');
   try { return f && f.contentWindow && f.contentWindow.osDemoBridge; } catch (e) { return null; }
@@ -2456,7 +2474,7 @@ async function webAction(body) {
 }
 
 function configureWebEmbed() {
-  const cur = webEmbedFor(currentSlide);
+  const cur = webEmbedMap[String(currentSlide)] || '';
   const def = cur || ('/term/?scenario=os_demo' + (myName ? '&u=' + encodeURIComponent(myName) : ''));
   const v = prompt(`슬라이드 ${currentSlide}에 띄울 웹 시연 주소 (같은 사이트 경로, 비우면 연결 해제)`, def);
   if (v === null) return;
@@ -2471,7 +2489,8 @@ function webSyncLayer() {
   const layer = document.getElementById('ppt-web-layer');
   if (!layer) return;
   if (!isGuestCastMode) { layer.innerHTML = ''; layer.classList.remove('show'); return; }
-  const want = webEmbedFor(currentSlide) || Object.values(webEmbedMap)[0] || '';
+  const e = webEmbedFor(currentSlide) || webFirstEmbed();
+  const want = e ? e.url : '';
   let f = layer.querySelector('iframe');
   if (!want) { layer.innerHTML = ''; layer.classList.remove('show'); return; }
   if (!f || f.dataset.src !== want) {
@@ -2489,6 +2508,47 @@ function webSyncLayer() {
     const b = webBridge(); if (b) { try { b.reset(); } catch (e) {} }
   }
   layer.classList.toggle('show', on);
+  webPositionLayer();
+}
+
+// 송출 화면: iframe 을 도형 영역에 맞춘다. 페이지는 1920×1080 으로 그린 뒤 영역에 맞게 축소(비율 유지, 가운데 정렬)
+function webPositionLayer() {
+  const layer = document.getElementById('ppt-web-layer');
+  const frame = document.getElementById('slide-frame');
+  const f = layer && layer.querySelector('iframe');
+  if (!f || !frame) return;
+  const e = webEmbedFor(currentSlide) || webFirstEmbed();
+  if (!e) return;
+  const fr = frame.getBoundingClientRect();
+  const stage = document.getElementById('slide-media-stage');
+  const st = stage ? stage.getBoundingClientRect() : fr;
+  const b = e.box || WEB_FULL_BOX;
+  const W = st.width * b.width / 100, H = st.height * b.height / 100;
+  layer.style.left = (st.left - fr.left + st.width * b.left / 100) + 'px';
+  layer.style.top = (st.top - fr.top + st.height * b.top / 100) + 'px';
+  layer.style.width = W + 'px';
+  layer.style.height = H + 'px';
+  const k = Math.max(0.05, Math.min(W / 1920, H / 1080));
+  f.style.width = '1920px';
+  f.style.height = '1080px';
+  f.style.transformOrigin = '0 0';
+  f.style.transform = `translate(${(W - 1920 * k) / 2}px, ${(H - 1080 * k) / 2}px) scale(${k})`;
+}
+window.addEventListener('resize', () => setTimeout(webPositionLayer, 40));
+document.addEventListener('fullscreenchange', () => setTimeout(webPositionLayer, 120));
+
+// 모든 화면: 클립 도형 자리에 안내 칸 (슬라이드 이미지의 'WEP_CLIP01' 글자를 가린다)
+function webDecorateStage() {
+  const stage = document.getElementById('slide-media-stage');
+  if (!stage) return;
+  stage.querySelectorAll('.slide-web-ph').forEach(n => n.remove());
+  const e = webEmbedFor(currentSlide);
+  if (!e || e.box === WEB_FULL_BOX) return;
+  const ph = document.createElement('div');
+  ph.className = 'slide-web-ph';
+  ph.style.cssText = `left:${e.box.left}%; top:${e.box.top}%; width:${e.box.width}%; height:${e.box.height}%;`;
+  ph.innerHTML = '<span>🖥 라이브 시연</span><small>송출 화면(ZEP)에서 실제 페이지가 재생됩니다</small>';
+  stage.appendChild(ph);
 }
 
 // 송출 화면: 1초마다 시연 상태를 서버에 보고 (서버는 바뀐 경우만 전원에게 푸시)
@@ -2509,7 +2569,8 @@ setInterval(webReportStatus, 1000);
 function webRenderPanel() {
   const el = document.getElementById('ppt-web-panel');
   if (!el) return;
-  const url = webEmbedFor(currentSlide);
+  const emb = webEmbedFor(currentSlide);
+  const url = emb ? emb.url : '';
   if (isGuestCastMode || !url) { el.classList.remove('show'); el.innerHTML = ''; el._html = ''; return; }
   const st = webStatus || {};
   const fresh = st.at && (estServerNow() - st.at) < 5 && Number(st.slide) === Number(currentSlide);
@@ -2540,11 +2601,11 @@ function webRenderPanel() {
 // SSE·폴링 공통: 서버 상태 반영
 function applyWebSync(d) {
   if (!d || !('web_embed_map' in d)) return;
-  const next = d.web_embed_map || {};
-  const mapChanged = JSON.stringify(next) !== JSON.stringify(webEmbedMap);
-  webEmbedMap = next;
+  const next = { m: d.web_embed_map || {}, s: d.web_slots || [], c: d.web_clips || {} };
+  const mapChanged = JSON.stringify(next) !== JSON.stringify({ m: webEmbedMap, s: webSlots, c: webClips });
+  webEmbedMap = next.m; webSlots = next.s; webClips = next.c;
   webStatus = d.web_status || {};
-  if (mapChanged) webSyncLayer();
+  if (mapChanged) { webSyncLayer(); webDecorateStage(); }
   const cmd = d.web_cmd || {};
   const cid = Number(cmd.id || 0);
   if (lastWebCmdId < 0) { lastWebCmdId = cid; }
@@ -2561,6 +2622,10 @@ function applyWebSync(d) {
   }
   webRenderPanel();
 }
+
+// 슬라이드 크기 맞춤 뒤 웹 시연 영역도 다시 맞춘다 (이미지 onload·전체화면 전환)
+const _fitSlideStageOrig = fitSlideStage;
+fitSlideStage = function () { _fitSlideStageOrig(); webPositionLayer(); };
 
 // 슬라이드 렌더링 함수 (실제 PPTX 레이아웃 좌표에 사전 버퍼링된 동영상 오버레이 지원)
 function renderSlide(idx) {
@@ -2673,6 +2738,7 @@ function renderSlide(idx) {
   }
 
   webSyncLayer();
+  webDecorateStage();
   webRenderPanel();
 
   // 썸네일 활성화 상태 동기화

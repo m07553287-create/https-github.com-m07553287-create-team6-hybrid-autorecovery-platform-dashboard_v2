@@ -305,8 +305,8 @@ def _resolve_zip_path(base_zip_path: str, rel_target: str) -> str:
     return joined.lstrip("/")
 
 
-def _collect_pics_with_box(node, ns, parent_tf=None):
-    """p:spTree 및 중첩 p:grpSp를 순회하며 각 p:pic의 최종 슬라이드 EMU 좌표(x, y, cx, cy)를 계산."""
+def _collect_pics_with_box(node, ns, parent_tf=None, kinds=("pic",)):
+    """p:spTree 및 중첩 p:grpSp를 순회하며 각 p:pic(또는 kinds 도형)의 최종 슬라이드 EMU 좌표(x, y, cx, cy)를 계산."""
     results = []
     p_ns = f"{{{ns['p']}}}"
     a_ns = f"{{{ns['a']}}}"
@@ -325,7 +325,7 @@ def _collect_pics_with_box(node, ns, parent_tf=None):
 
     for child in list(node):
         tag = child.tag
-        if tag == p_ns + "pic":
+        if tag in tuple(p_ns + k for k in kinds):
             xfrm = child.find("p:spPr/a:xfrm", ns)
             if xfrm is None:
                 xfrm = child.find(".//a:xfrm", ns)
@@ -366,10 +366,96 @@ def _collect_pics_with_box(node, ns, parent_tf=None):
                         )
                     except Exception:
                         pass
-            results.extend(_collect_pics_with_box(child, ns, cur_tf))
+            results.extend(_collect_pics_with_box(child, ns, cur_tf, kinds))
         elif tag in (p_ns + "cSld", p_ns + "spTree"):
-            results.extend(_collect_pics_with_box(child, ns, parent_tf))
+            results.extend(_collect_pics_with_box(child, ns, parent_tf, kinds))
     return results
+
+
+# ===== 웹 시연 클립: 슬라이드 도형 안에 'WEP_CLIP01'(또는 WEB_CLIP01) 문구가 있으면 그 도형 영역을 웹 페이지로 대체 =====
+WEB_CLIP_RE = re.compile(r"WE[BP]_CLIP(\d{1,3})", re.I)
+WEB_CLIPS_DEFAULT = {"WEP_CLIP01": "/term/?scenario=os_demo&u=정다운"}
+
+
+def web_clip_urls() -> dict:
+    """클립 이름 → 같은 사이트 경로. PPT_WEB_CLIPS(JSON) 로 덮어쓸 수 있다."""
+    m = dict(WEB_CLIPS_DEFAULT)
+    try:
+        extra = json.loads(os.environ.get("PPT_WEB_CLIPS", "") or "{}")
+        if isinstance(extra, dict):
+            m.update({str(k).upper(): str(v) for k, v in extra.items()})
+    except Exception:
+        pass
+    return {k: u for k, u in ((k, normalize_web_embed_url(v)) for k, v in m.items()) if u}
+
+
+def extract_web_clips(pptx_path: str) -> list:
+    """슬라이드별 WEP_CLIPnn 도형의 위치(%)를 찾는다. 문구가 여러 run 으로 쪼개져 있어도 도형 단위로 합쳐 검사."""
+    out = []
+    if not os.path.isfile(pptx_path) or not zipfile.is_zipfile(pptx_path):
+        return out
+    ns = {
+        "p": "http://schemas.openxmlformats.org/presentationml/2006/main",
+        "a": "http://schemas.openxmlformats.org/drawingml/2006/main",
+        "r": "http://schemas.openxmlformats.org/officeDocument/2006/relationships",
+    }
+    try:
+        with zipfile.ZipFile(pptx_path, "r") as zf:
+            names = set(zf.namelist())
+            pres = ET.fromstring(zf.read("ppt/presentation.xml"))
+            sldSz = pres.find("p:sldSz", ns)
+            cx_total = float(sldSz.attrib.get("cx", 12192000)) if sldSz is not None else 12192000.0
+            cy_total = float(sldSz.attrib.get("cy", 6858000)) if sldSz is not None else 6858000.0
+            rels = ET.fromstring(zf.read("ppt/_rels/presentation.xml.rels"))
+            rid_to_target = {rel.attrib.get("Id", ""): rel.attrib.get("Target", "") for rel in rels}
+            for slide_idx, sld in enumerate(pres.findall("p:sldIdLst/p:sldId", ns), start=1):
+                target = rid_to_target.get(sld.attrib.get(f"{{{ns['r']}}}id", ""), "")
+                if not target:
+                    continue
+                slide_path = target.lstrip("/") if target.startswith("ppt/") else _resolve_zip_path("ppt/presentation.xml", target)
+                if slide_path not in names:
+                    continue
+                root = ET.fromstring(zf.read(slide_path))
+                sp_tree = root.find("p:cSld/p:spTree", ns)
+                if sp_tree is None:
+                    continue
+                for n_i, (sp, (x, y, cx, cy)) in enumerate(_collect_pics_with_box(sp_tree, ns, kinds=("sp",))):
+                    text = "".join(t.text or "" for t in sp.iter(f"{{{ns['a']}}}t"))
+                    mt = WEB_CLIP_RE.search(text)
+                    if not mt or cx <= 0 or cy <= 0:
+                        continue
+                    out.append({
+                        "id": f"w_{slide_idx}_{n_i}",
+                        "slide": slide_idx,
+                        "kind": "web",
+                        "clip": f"WEP_CLIP{int(mt.group(1)):02d}",
+                        "left": round(x / cx_total * 100, 4),
+                        "top": round(y / cy_total * 100, 4),
+                        "width": round(cx / cx_total * 100, 4),
+                        "height": round(cy / cy_total * 100, 4),
+                    })
+    except Exception:
+        return out
+    return out
+
+
+_web_slot_cache = {}
+
+
+def web_slots_for_deck(deck_id: str, version) -> list:
+    """덱 원본 PPTX 의 웹 클립 위치 (덱·버전별 캐시 — 업로드·재처리 시 버전이 바뀌어 다시 읽는다)."""
+    deck_id = str(deck_id or "")
+    if not deck_id or deck_id == "default":
+        return []
+    key = (deck_id, str(version))
+    if key not in _web_slot_cache:
+        dpath = os.path.abspath(os.path.join(DECKS_DIR, deck_id))
+        items = []
+        if dpath.startswith(os.path.abspath(DECKS_DIR) + os.sep):
+            items = extract_web_clips(os.path.join(dpath, "source.pptx"))
+        _web_slot_cache.clear() if len(_web_slot_cache) > 16 else None
+        _web_slot_cache[key] = items
+    return _web_slot_cache[key]
 
 
 def extract_pptx_media(pptx_path: str, deck_path: str, deck_id: str):
@@ -729,6 +815,8 @@ def web_sync_fields_locked() -> dict:
     deck = str(ppt_state.get("active_deck_id") or "")
     return {
         "web_embed_map": dict((ppt_state.get("web_embeds") or {}).get(deck) or {}),
+        "web_slots": web_slots_for_deck(deck, ppt_state.get("deck_version", 1)),
+        "web_clips": web_clip_urls(),
         "web_cmd": ppt_state.get("web_cmd") or {},
         "web_status": ppt_state.get("web_status") or {},
     }
