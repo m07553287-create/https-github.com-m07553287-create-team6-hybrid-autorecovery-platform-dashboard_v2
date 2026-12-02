@@ -1,7 +1,30 @@
 # team6 · 민원불패 하이브리드 자동복구 플랫폼 — 통합 대시보드
 
 `https://figteam.ktci5.kr` 통합 대시보드(CMP · DR 관제 콘솔 v2.0)의 소스 저장소입니다.  
-화면은 **GitHub Actions → GitHub Pages**로 100% 정적 호스팅되며, 핵심 아키텍처 규격 및 인프라 가이드가 본 문서에 상세히 명시되어 있습니다.
+화면은 **GitHub Actions → GitHub Pages**로 정적 호스팅되며, 제출·평가 시 별도 계정이나 비밀번호 없이 **문서 게스트(읽기 전용)** 로 모든 아키텍처·설정 문서와 네트워크 연결구성도를 열람할 수 있습니다.
+
+---
+
+## 🎯 제출 · 평가용 접속 및 문서 게스트 안내
+
+> 상세 제출 안내서(구글 드라이브 제출용): **[docs/SUBMISSION_GUIDE.md](docs/SUBMISSION_GUIDE.md)**
+
+### 1) 비밀번호 없이 문서 게스트로 입장하는 2가지 방법
+1. **원클릭 바로 입장**: [`https://figteam.ktci5.kr/?guest=doc`](https://figteam.ktci5.kr/?guest=doc) 접속 (자동으로 문서 게스트 읽기 전용 모드 진입)
+2. **로그인 화면에서 입장**: [`https://figteam.ktci5.kr`](https://figteam.ktci5.kr) 접속 → 로그인 카드 하단 **「문서 게스트로 접속 (비밀번호 불필요)」** 버튼 클릭
+
+### 2) 바로가기 페이지 목록
+| 페이지 | URL | 인증 필요 여부 | 주요 내용 |
+| :--- | :--- | :---: | :--- |
+| **통합 대시보드 (문서 게스트)** | https://figteam.ktci5.kr/?guest=doc | 불필요 (읽기 전용) | 3-Cloud 인스턴스 현황, 설계/설정 가이드(`#cfg/`) |
+| **네트워크 연결구성도** | https://figteam.ktci5.kr/network/ | 불필요 | 3-Cloud · WireGuard Mesh · OVN 3망 인터랙티브 구성도 및 경로 시뮬레이터 |
+| **통합 운영 매뉴얼** | https://figteam.ktci5.kr/manual/ | 불필요 | 포털 사용법, 영역별 화면 가이드 |
+| **협업 워크플로우 PT** | https://figteam.ktci5.kr/workflow/ | 불필요 | 그레이존 해결 과정 및 C1~C6 인터페이스 계약 |
+| **통합 웹 콘솔 (운영자/공유링크)** | https://figteam.ktci5.kr/term/ | 운영자 또는 `?g=` | 실제 PTY 웹 터미널 및 OpenStack 2분 시연 워룸 |
+
+### 3) 문서 게스트 보안 범위 (읽기 전용)
+- **허용**: 대시보드 UI, 설계/설정 문서(`#cfg/`), 네트워크 연결구성도(`/network/`), 통합 매뉴얼(`/manual/`), 협업 워크플로우(`/workflow/`) 열람
+- **차단**: 서버 세션 쿠키를 발급하지 않으므로 실제 운영 서버 제어, PTY 터미널 명령 실행, 위키/설정 편집 등 모든 쓰기·실행 요청은 서버 측에서 자동 차단(401/403)됩니다.
 
 ---
 

@@ -2814,19 +2814,39 @@
                         : '4개 터미널 준비 완료. 기준점을 고르고 [▶ 이 기준점부터 자동]을 누르세요.');
     }
 
-    // ===== 게스트 공유 링크 (?g=<암호화 값>) — 계정 없이 게스트1(읽기 전용)으로 입장 =====
-    // 서버(console · wiki)가 링크 값을 검증하고 게스트 세션을 준다. 쓰기는 서버에서 막히고,
-    // 터미널은 시나리오 명령(n번)만 실행된다. 링크 값은 읽자마자 주소창에서 지운다.
+    // ===== 게스트 공유 링크 (?g=<암호화 값>) & 문서 게스트 (?guest=doc / 로그인 화면 버튼) =====
+    // - 암호화 링크(?g=): 서버(console · wiki)가 검증해 시연 명령 전용 세션을 발급.
+    // - 문서 게스트: 제출·평가 열람용 읽기 전용 모드. 대시보드·설계/설정 문서·네트워크 구성도 열람만 가능하며
+    //   서버 세션 쿠키를 발급받지 않으므로 서버 제어·실제 터미널 실행·편집은 서버에서 완전 차단된다.
+    function figIsDocGuest() {
+      try { return sessionStorage.getItem('fig.doc_guest') === '1'; } catch (e) { return false; }
+    }
     function figIsGuest() {
-      try { return sessionStorage.getItem('fig.guest') === '1'; } catch (e) { return false; }
+      try { return sessionStorage.getItem('fig.guest') === '1' || figIsDocGuest(); } catch (e) { return false; }
     }
     function figGuestBadge() {
-      if (!figIsGuest() || document.getElementById('fig-guest-bar')) return;
-      const b = document.createElement('div');
-      b.id = 'fig-guest-bar';
-      b.textContent = '게스트1 · 읽기 전용 공유 링크 — 화면 확인과 시연 재생만 가능합니다';
-      b.style.cssText = 'position:fixed;left:50%;bottom:10px;transform:translateX(-50%);z-index:99999;background:#1E2A4A;color:#fff;font:600 12px/1.4 sans-serif;padding:6px 14px;border-radius:14px;box-shadow:0 2px 8px rgba(0,0,0,.25);pointer-events:none';
-      document.body.appendChild(b);
+      if (!figIsGuest()) return;
+      let b = document.getElementById('fig-guest-bar');
+      if (!b) {
+        b = document.createElement('div');
+        b.id = 'fig-guest-bar';
+        b.style.cssText = 'position:fixed;left:50%;bottom:10px;transform:translateX(-50%);z-index:99999;background:#1E2A4A;color:#fff;font:600 12px/1.4 sans-serif;padding:6px 14px;border-radius:14px;box-shadow:0 2px 8px rgba(0,0,0,.25);pointer-events:none;border:1px solid rgba(56,189,248,.45)';
+        document.body.appendChild(b);
+      }
+      b.textContent = figIsDocGuest()
+        ? '문서 게스트 · 제출·평가용 읽기 전용 (대시보드·설계/설정·연결구성도 열람 가능 / 서버 제어 차단)'
+        : '게스트1 · 읽기 전용 공유 링크 — 화면 확인과 시연 재생만 가능합니다';
+    }
+    function figEnterDocGuest(defaultView) {
+      try {
+        sessionStorage.setItem('fig.doc_guest', '1');
+        sessionStorage.setItem('fig.guest', '1');
+        sessionStorage.setItem(figAuthStorageKey(), 'valid');
+        localStorage.setItem('fig.view', defaultView || 'settings');
+      } catch (e) {}
+      figGuestBadge();
+      if (typeof checkAuth === 'function') checkAuth();
+      return true;
     }
     let figGuestBootP = null;
     function figGuestBoot() {            // 여러 곳에서 불러도 한 번만 실행(링크 값은 첫 호출에서 주소창에서 지움)
@@ -2836,7 +2856,15 @@
     async function figGuestBootOnce() {
       const q = new URLSearchParams(location.search);
       const g = q.get('g');
-      if (!g) { figGuestBadge(); return false; }
+      const guestParam = (q.get('guest') || q.get('mode') || '').toLowerCase();
+      if (!g && (guestParam === 'doc' || guestParam === '1' || guestParam === 'true' || guestParam === 'guest')) {
+        q.delete('guest');
+        q.delete('mode');
+        const qs0 = q.toString();
+        try { history.replaceState(null, '', location.pathname + (qs0 ? '?' + qs0 : '') + location.hash); } catch (e) {}
+        return figEnterDocGuest();
+      }
+      if (!g) { figGuestBadge(); return figIsDocGuest(); }
       q.delete('g');
       const qs = q.toString();
       try { history.replaceState(null, '', location.pathname + (qs ? '?' + qs : '') + location.hash); } catch (e) {}
@@ -2882,6 +2910,11 @@
     // ===== 사이트 입장 로그인: s1 서버가 확인 (12시간). 접속 키가 없는 이전 세션은 즉시 만료한다 =====
     async function siteAuthBoot() {
       await figGuestBoot();
+      if (figIsDocGuest()) {
+        figGuestBadge();
+        checkAuth();
+        return;
+      }
       const authKey = figAuthStorageKey();
       const storedKey = figReadStoredAccessKey();
       if (!storedKey) {

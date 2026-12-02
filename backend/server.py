@@ -239,8 +239,8 @@ LANDING_HTML = """<!DOCTYPE html>
       border: 1px solid var(--surface-border);
       border-radius: 8px;
       width: 100%;
-      max-width: 380px;
-      padding: 32px 28px;
+      max-width: 420px;
+      padding: 28px 26px;
       box-shadow: 0 10px 25px rgba(0,0,0,0.5);
     }
     .login-title {
@@ -284,6 +284,92 @@ LANDING_HTML = """<!DOCTYPE html>
     }
     .login-submit-btn:hover {
       background: var(--primary-hover);
+    }
+    .login-divider {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin: 18px 0 14px;
+      color: var(--text-muted);
+      font-size: 11px;
+    }
+    .login-divider::before, .login-divider::after {
+      content: "";
+      flex: 1;
+      height: 1px;
+      background: var(--surface-border);
+    }
+    .login-guest-box {
+      background: rgba(15, 23, 42, 0.75);
+      border: 1px solid rgba(56, 189, 248, 0.35);
+      border-radius: 8px;
+      padding: 13px 14px;
+    }
+    .login-guest-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 6px;
+      font-size: 12.5px;
+      font-weight: 700;
+      color: #e2e8f0;
+    }
+    .login-guest-pill {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      font-weight: 700;
+      color: #38bdf8;
+      background: rgba(56, 189, 248, 0.14);
+      border: 1px solid rgba(56, 189, 248, 0.35);
+      padding: 1px 6px;
+      border-radius: 999px;
+    }
+    .login-guest-desc {
+      font-size: 11.5px;
+      line-height: 1.5;
+      color: var(--text-sub);
+      margin-bottom: 10px;
+    }
+    .login-guest-btn {
+      width: 100%;
+      height: 38px;
+      background: rgba(56, 189, 248, 0.16);
+      color: #e0f2fe;
+      border: 1px solid rgba(56, 189, 248, 0.55);
+      border-radius: 6px;
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: all 0.15s ease;
+      font-family: inherit;
+    }
+    .login-guest-btn:hover {
+      background: rgba(56, 189, 248, 0.28);
+      color: #fff;
+    }
+    .login-guest-links {
+      display: flex;
+      gap: 6px;
+      margin-top: 8px;
+    }
+    .login-guest-link {
+      flex: 1;
+      text-align: center;
+      padding: 6px 4px;
+      font-size: 11px;
+      font-weight: 600;
+      color: #93c5fd;
+      text-decoration: none;
+      background: #0b1220;
+      border: 1px solid var(--surface-border);
+      border-radius: 5px;
+      transition: all 0.15s ease;
+    }
+    .login-guest-link:hover {
+      border-color: #38bdf8;
+      color: #fff;
+      background: #142038;
     }
 
     /* MAIN VIEW CONTAINERS */
@@ -3399,6 +3485,20 @@ LANDING_HTML = """<!DOCTYPE html>
         <div id="login-error" class="login-error" style="display: none;">비밀번호가 올바르지 않습니다.</div>
         <button type="submit" class="login-submit-btn">로그인</button>
       </form>
+      <div class="login-divider">또는 제출 · 평가 열람용</div>
+      <div class="login-guest-box">
+        <div class="login-guest-head">
+          <span>문서 게스트 바로 입장</span>
+          <span class="login-guest-pill">READ-ONLY</span>
+        </div>
+        <p class="login-guest-desc">별도 비밀번호 없이 대시보드·설계/설정 문서·네트워크 연결구성도를 열람할 수 있습니다. (서버 제어·터미널 실행·수정은 차단)</p>
+        <button type="button" class="login-guest-btn" id="btn-doc-guest" onclick="figEnterDocGuest()">문서 게스트로 접속 (비밀번호 불필요)</button>
+        <div class="login-guest-links">
+          <a class="login-guest-link" href="/network/">연결구성도</a>
+          <a class="login-guest-link" href="/manual/">통합 매뉴얼</a>
+          <a class="login-guest-link" href="/workflow/">협업 워크플로우</a>
+        </div>
+      </div>
     </div>
   </div>
 
@@ -3479,8 +3579,9 @@ LANDING_HTML = """<!DOCTYPE html>
 
     // 1. AUTHENTICATION & VIEW ROUTING
     function checkAuth() {
+      const isDocGuest = typeof figIsDocGuest === 'function' && figIsDocGuest();
       const hasKey = typeof figReadStoredAccessKey === 'function' ? Boolean(figReadStoredAccessKey()) : true;
-      const isAuth = sessionStorage.getItem(AUTH_KEY) === 'valid' && hasKey;
+      const isAuth = isDocGuest || (sessionStorage.getItem(AUTH_KEY) === 'valid' && hasKey);
       const loginContainer = document.getElementById('login-container');
       const logoutBtn = document.getElementById('logout-btn');
 
@@ -3491,11 +3592,16 @@ LANDING_HTML = """<!DOCTYPE html>
         if (pBadge) {
           let uName = '';
           let uKey = '';
-          try {
-            const prof = typeof csReadProfile === 'function' ? csReadProfile() : {};
-            uName = prof.member || localStorage.getItem('fig.term.user') || '';
-            uKey = prof.access_key || (typeof figReadStoredAccessKey === 'function' ? figReadStoredAccessKey() : '') || '';
-          } catch (e) {}
+          if (isDocGuest) {
+            uName = '문서게스트';
+            uKey = 'READ-ONLY';
+          } else {
+            try {
+              const prof = typeof csReadProfile === 'function' ? csReadProfile() : {};
+              uName = prof.member || localStorage.getItem('fig.term.user') || '';
+              uKey = prof.access_key || (typeof figReadStoredAccessKey === 'function' ? figReadStoredAccessKey() : '') || '';
+            } catch (e) {}
+          }
           if (uName) {
             const nEl = document.getElementById('portal-user-name');
             const kEl = document.getElementById('portal-user-key');
@@ -3552,6 +3658,7 @@ LANDING_HTML = """<!DOCTYPE html>
           const fallbackAk = (typeof csReadProfile === 'function' ? csReadProfile().access_key : '') || (typeof csGenKey === 'function' ? csGenKey() : '');
           const assignedAk = (typeof csNormKey === 'function' ? csNormKey(d && d.access_key) : '') || fallbackAk;
           if (typeof csWriteProfile === 'function') csWriteProfile(member, assignedAk);
+          try { sessionStorage.removeItem('fig.doc_guest'); sessionStorage.removeItem('fig.guest'); const gb = document.getElementById('fig-guest-bar'); if (gb) gb.remove(); } catch (ex) {}
           sessionStorage.setItem(AUTH_KEY, 'valid');
           errorBox.style.display = 'none';
           if (typeof figShowLoginNotice === 'function') figShowLoginNotice('');
@@ -3570,6 +3677,12 @@ LANDING_HTML = """<!DOCTYPE html>
     }
 
     function logout() {
+      try {
+        sessionStorage.removeItem('fig.doc_guest');
+        sessionStorage.removeItem('fig.guest');
+        const gb = document.getElementById('fig-guest-bar');
+        if (gb) gb.remove();
+      } catch (e) {}
       if (typeof figRecordSiteVisit === 'function') figRecordSiteVisit('logout', 'login', '로그아웃');
       if (typeof figExpireKeylessSessions === 'function') {
         figExpireKeylessSessions().finally(() => {
@@ -12080,19 +12193,39 @@ LANDING_HTML = """<!DOCTYPE html>
                         : '4개 터미널 준비 완료. 기준점을 고르고 [▶ 이 기준점부터 자동]을 누르세요.');
     }
 
-    // ===== 게스트 공유 링크 (?g=<암호화 값>) — 계정 없이 게스트1(읽기 전용)으로 입장 =====
-    // 서버(console · wiki)가 링크 값을 검증하고 게스트 세션을 준다. 쓰기는 서버에서 막히고,
-    // 터미널은 시나리오 명령(n번)만 실행된다. 링크 값은 읽자마자 주소창에서 지운다.
+    // ===== 게스트 공유 링크 (?g=<암호화 값>) & 문서 게스트 (?guest=doc / 로그인 화면 버튼) =====
+    // - 암호화 링크(?g=): 서버(console · wiki)가 검증해 시연 명령 전용 세션을 발급.
+    // - 문서 게스트: 제출·평가 열람용 읽기 전용 모드. 대시보드·설계/설정 문서·네트워크 구성도 열람만 가능하며
+    //   서버 세션 쿠키를 발급받지 않으므로 서버 제어·실제 터미널 실행·편집은 서버에서 완전 차단된다.
+    function figIsDocGuest() {
+      try { return sessionStorage.getItem('fig.doc_guest') === '1'; } catch (e) { return false; }
+    }
     function figIsGuest() {
-      try { return sessionStorage.getItem('fig.guest') === '1'; } catch (e) { return false; }
+      try { return sessionStorage.getItem('fig.guest') === '1' || figIsDocGuest(); } catch (e) { return false; }
     }
     function figGuestBadge() {
-      if (!figIsGuest() || document.getElementById('fig-guest-bar')) return;
-      const b = document.createElement('div');
-      b.id = 'fig-guest-bar';
-      b.textContent = '게스트1 · 읽기 전용 공유 링크 — 화면 확인과 시연 재생만 가능합니다';
-      b.style.cssText = 'position:fixed;left:50%;bottom:10px;transform:translateX(-50%);z-index:99999;background:#1E2A4A;color:#fff;font:600 12px/1.4 sans-serif;padding:6px 14px;border-radius:14px;box-shadow:0 2px 8px rgba(0,0,0,.25);pointer-events:none';
-      document.body.appendChild(b);
+      if (!figIsGuest()) return;
+      let b = document.getElementById('fig-guest-bar');
+      if (!b) {
+        b = document.createElement('div');
+        b.id = 'fig-guest-bar';
+        b.style.cssText = 'position:fixed;left:50%;bottom:10px;transform:translateX(-50%);z-index:99999;background:#1E2A4A;color:#fff;font:600 12px/1.4 sans-serif;padding:6px 14px;border-radius:14px;box-shadow:0 2px 8px rgba(0,0,0,.25);pointer-events:none;border:1px solid rgba(56,189,248,.45)';
+        document.body.appendChild(b);
+      }
+      b.textContent = figIsDocGuest()
+        ? '문서 게스트 · 제출·평가용 읽기 전용 (대시보드·설계/설정·연결구성도 열람 가능 / 서버 제어 차단)'
+        : '게스트1 · 읽기 전용 공유 링크 — 화면 확인과 시연 재생만 가능합니다';
+    }
+    function figEnterDocGuest(defaultView) {
+      try {
+        sessionStorage.setItem('fig.doc_guest', '1');
+        sessionStorage.setItem('fig.guest', '1');
+        sessionStorage.setItem(figAuthStorageKey(), 'valid');
+        localStorage.setItem('fig.view', defaultView || 'settings');
+      } catch (e) {}
+      figGuestBadge();
+      if (typeof checkAuth === 'function') checkAuth();
+      return true;
     }
     let figGuestBootP = null;
     function figGuestBoot() {            // 여러 곳에서 불러도 한 번만 실행(링크 값은 첫 호출에서 주소창에서 지움)
@@ -12102,7 +12235,15 @@ LANDING_HTML = """<!DOCTYPE html>
     async function figGuestBootOnce() {
       const q = new URLSearchParams(location.search);
       const g = q.get('g');
-      if (!g) { figGuestBadge(); return false; }
+      const guestParam = (q.get('guest') || q.get('mode') || '').toLowerCase();
+      if (!g && (guestParam === 'doc' || guestParam === '1' || guestParam === 'true' || guestParam === 'guest')) {
+        q.delete('guest');
+        q.delete('mode');
+        const qs0 = q.toString();
+        try { history.replaceState(null, '', location.pathname + (qs0 ? '?' + qs0 : '') + location.hash); } catch (e) {}
+        return figEnterDocGuest();
+      }
+      if (!g) { figGuestBadge(); return figIsDocGuest(); }
       q.delete('g');
       const qs = q.toString();
       try { history.replaceState(null, '', location.pathname + (qs ? '?' + qs : '') + location.hash); } catch (e) {}
@@ -12148,6 +12289,11 @@ LANDING_HTML = """<!DOCTYPE html>
     // ===== 사이트 입장 로그인: s1 서버가 확인 (12시간). 접속 키가 없는 이전 세션은 즉시 만료한다 =====
     async function siteAuthBoot() {
       await figGuestBoot();
+      if (figIsDocGuest()) {
+        figGuestBadge();
+        checkAuth();
+        return;
+      }
       const authKey = figAuthStorageKey();
       const storedKey = figReadStoredAccessKey();
       if (!storedKey) {
