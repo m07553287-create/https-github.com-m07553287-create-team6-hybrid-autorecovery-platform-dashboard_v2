@@ -1,0 +1,344 @@
+/* ===== 메인 대시보드 실측 (content/dashboard.css) ===== */
+#matrix-5col-grid.dash-live { grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); overflow-y: auto; align-content: start; padding-right: 4px; padding-bottom: 16px; }
+#matrix-5col-grid.dash-live .inst-grid-card { height: 470px; }
+.dash-msg { grid-column: 1 / -1; padding: 40px; text-align: center; color: var(--text-sub); font-size: 13px; }
+.dash-msg-small { padding: 16px 10px; font-size: 11.5px; grid-column: auto; line-height: 1.6; }
+.dash-badge { font-size: 10px; font-weight: 700; padding: 2px 6px; border-radius: 4px; border: 1px solid; }
+.dash-down { color: #fca5a5; border-color: #7f1d1d; background: rgba(239, 68, 68, .1); }
+.dash-warn { color: #fbbf24; border-color: #78350f; background: rgba(245, 158, 11, .1); }
+.dash-api { color: #93c5fd; border-color: #1e3a8a; background: rgba(37, 99, 235, .12); }
+.dash-card-down { border-color: #7f1d1d; }
+.inst-card-footer { display: flex; gap: 6px; }
+.inst-card-footer .open-modal-btn { flex: 1; }
+.state-red { color: #fca5a5 !important; }
+.state-yellow { color: #fbbf24 !important; }
+
+/* ===== LIVE 토글 버튼 스타일 (평시 OFF, 클릭 시 1초 실시간 업데이트) ===== */
+.btn-live-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: #1e293b;
+  border: 1px solid #475569;
+  color: #94a3b8;
+  padding: 2px 9px;
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 700;
+  font-family: var(--font-mono, 'JetBrains Mono', monospace);
+  cursor: pointer;
+  transition: all 0.2s ease;
+  margin-left: 8px;
+  user-select: none;
+}
+.btn-live-toggle:hover {
+  background: #334155;
+  color: #f8fafc;
+  border-color: #64748b;
+}
+.btn-live-toggle .live-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #64748b;
+  display: inline-block;
+  transition: all 0.2s ease;
+}
+.btn-live-toggle.live-on {
+  background: rgba(239, 68, 68, 0.18) !important;
+  border-color: #ef4444 !important;
+  color: #fca5a5 !important;
+  box-shadow: 0 0 10px rgba(239, 68, 68, 0.4);
+}
+.btn-live-toggle.live-on .live-dot {
+  background: #ef4444 !important;
+  box-shadow: 0 0 8px #ef4444;
+  animation: livePulse 1.2s infinite alternate ease-in-out;
+}
+
+/* 상단 헤더 내 LIVE 토글 버튼 */
+.header-live-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: transparent;
+  border: 0;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  padding: 1px 6px;
+  border-radius: 4px;
+  transition: all 0.15s ease;
+  border: 1px solid transparent;
+}
+.header-live-btn:hover {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.15);
+}
+.header-live-btn.live-on {
+  background: rgba(239, 68, 68, 0.15);
+  border-color: rgba(239, 68, 68, 0.4);
+}
+.header-live-btn.live-on #timer-label {
+  color: #f87171 !important;
+  font-weight: 700;
+}
+.header-live-btn.live-on .live-indicator-dot {
+  background: #ef4444 !important;
+  box-shadow: 0 0 8px #ef4444 !important;
+  animation: livePulse 1.2s infinite alternate ease-in-out;
+}
+
+@keyframes livePulse {
+  0% { transform: scale(0.9); opacity: 0.7; }
+  100% { transform: scale(1.3); opacity: 1; }
+}
+
+/* ===== 최하단 공동 영역 3줄 풋터고정 네비게이션 (Sticky 3-Row Multi-Cloud Footer) ===== */
+.footer-infra-bar {
+  position: fixed !important;
+  left: 0 !important;
+  right: 0 !important;
+  bottom: 0 !important;
+  height: var(--footer-h, 84px) !important;
+  min-height: 84px !important;
+  max-height: 84px !important;
+  background: #080c16 !important;
+  backdrop-filter: blur(12px);
+  border-top: 1px solid var(--surface-border, #1e293b) !important;
+  z-index: 1000 !important;
+  display: flex !important;
+  flex-direction: column !important;
+  justify-content: space-evenly !important;
+  padding: 3px 12px !important;
+  font-family: var(--font-mono, 'JetBrains Mono', monospace);
+  font-size: 11px;
+  box-shadow: 0 -3px 14px rgba(0, 0, 0, 0.5);
+  user-select: none;
+  box-sizing: border-box !important;
+  overflow: hidden !important;
+}
+.footer-3row-wrap {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  height: 100%;
+  gap: 1px;
+  box-sizing: border-box;
+}
+.footer-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 24px;
+  max-height: 24px;
+  line-height: 22px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  white-space: nowrap;
+  scrollbar-width: none;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+  box-sizing: border-box;
+  flex: 1;
+}
+.footer-row:last-child {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+.footer-row::-webkit-scrollbar {
+  display: none;
+}
+
+/* 1. 각 행의 선두 클라우드 명칭 및 뱃지 */
+.footer-row-lead {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+  min-width: 140px;
+}
+.row-cloud-tag {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 1px 5px;
+  border-radius: 3px;
+  line-height: 1.3;
+}
+.tag-aws { background: rgba(255, 153, 0, 0.2); color: #fbbf24; border: 1px solid rgba(255, 153, 0, 0.4); }
+.tag-kt { background: rgba(0, 169, 224, 0.2); color: #38bdf8; border: 1px solid rgba(0, 169, 224, 0.4); }
+.tag-os { background: rgba(233, 84, 32, 0.2); color: #fb923c; border: 1px solid rgba(233, 84, 32, 0.4); }
+
+.row-state-badge {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 1px 4px;
+  border-radius: 3px;
+}
+
+/* 2. 각 행의 세부 인스턴스 칩 목록 */
+.footer-row-insts {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+  padding-right: 6px;
+  border-right: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+/* 3. 각 행의 타 클라우드 접속 & 내부 평가 영역 */
+.footer-row-eval {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1;
+  font-size: 10.5px;
+  color: #94a3b8;
+}
+.eval-arrow {
+  color: #38bdf8;
+  font-weight: 700;
+  font-size: 12px;
+}
+.eval-title {
+  color: #cbd5e1;
+  font-weight: 600;
+}
+.eval-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+.eval-sep {
+  color: #475569;
+}
+.text-ok { color: #34d399 !important; font-weight: 600; }
+.text-warn { color: #fbbf24 !important; font-weight: 600; }
+.text-down { color: #f87171 !important; font-weight: 600; }
+.text-highlight { color: #60a5fa !important; font-weight: 600; }
+
+/* 화면 메인 뷰 높이 및 패딩 조정: 하단 3줄 디테일 + 독 + 작업표시줄 공간 완벽 확보 (중첩 및 짤림 원천 방지) */
+.view-container {
+  height: calc(100vh - var(--header-h, 52px) - var(--bottom-bar-total, 84px)) !important;
+  height: calc(100dvh - var(--header-h, 52px) - var(--bottom-bar-total, 84px)) !important;
+  max-height: calc(100vh - var(--header-h, 52px) - var(--bottom-bar-total, 84px)) !important;
+  max-height: calc(100dvh - var(--header-h, 52px) - var(--bottom-bar-total, 84px)) !important;
+  box-sizing: border-box !important;
+}
+#cs-root {
+  bottom: var(--bottom-bar-total, 84px) !important;
+  height: calc(100vh - var(--header-h, 52px) - var(--bottom-bar-total, 84px)) !important;
+  height: calc(100dvh - var(--header-h, 52px) - var(--bottom-bar-total, 84px)) !important;
+  max-height: calc(100vh - var(--header-h, 52px) - var(--bottom-bar-total, 84px)) !important;
+  max-height: calc(100dvh - var(--header-h, 52px) - var(--bottom-bar-total, 84px)) !important;
+  box-sizing: border-box !important;
+}
+#cs-root.cs-solo {
+  top: 0 !important;
+  bottom: var(--taskbar-h, 0px) !important;
+  height: calc(100vh - var(--taskbar-h, 0px)) !important;
+  height: calc(100dvh - var(--taskbar-h, 0px)) !important;
+  max-height: calc(100vh - var(--taskbar-h, 0px)) !important;
+  max-height: calc(100dvh - var(--taskbar-h, 0px)) !important;
+}
+.cs-wrap, .cs-main {
+  height: 100% !important;
+  max-height: 100% !important;
+  min-height: 0 !important;
+  box-sizing: border-box;
+}
+
+/* 상단 헤더 간소화 요약 뱃지 */
+.header-infra-summary {
+  justify-content: center;
+  max-width: 280px;
+}
+.header-summary-item {
+  cursor: pointer;
+  background: rgba(20, 30, 51, 0.7);
+  border: 1px solid rgba(56, 189, 248, 0.25);
+  font-size: 11px;
+}
+.header-summary-item:hover {
+  border-color: #38bdf8;
+}
+
+/* ===== 인스턴스 개별 칩 & 재할당 VM 계층화 스타일 ===== */
+.header-chip-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+.header-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 2.5px;
+  font-size: 10px;
+  font-family: var(--font-mono, 'JetBrains Mono', monospace);
+  background: rgba(255, 255, 255, 0.08);
+  padding: 1px 5px;
+  border-radius: 3px;
+  color: #cbd5e1;
+  line-height: 1.2;
+}
+.chip-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  display: inline-block;
+  flex-shrink: 0;
+}
+.dot-up { background: #34d399; box-shadow: 0 0 4px #34d399; }
+.dot-down { background: #f87171; box-shadow: 0 0 4px #f87171; }
+.dot-warn { background: #fbbf24; box-shadow: 0 0 4px #fbbf24; }
+.vm-count-sub { font-size: 9.5px; opacity: 0.85; font-weight: normal; }
+
+/* 대시보드 카드 내 재할당 VM 요약 영역 */
+.vm-alloc-box {
+  background: rgba(30, 41, 59, 0.55);
+  border: 1px dashed rgba(147, 197, 253, 0.35);
+  border-radius: 5px;
+  padding: 4px 7px;
+  margin: 6px 0 2px 0;
+}
+.vm-alloc-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  color: #93c5fd;
+  font-size: 10.5px;
+  font-weight: 700;
+  margin-bottom: 3px;
+}
+.vm-alloc-chip-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.vm-alloc-chip {
+  background: rgba(59, 130, 246, 0.12);
+  border: 1px solid rgba(59, 130, 246, 0.3);
+  color: #bfdbfe;
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-size: 10px;
+  font-family: var(--font-mono, monospace);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.vm-alloc-chip.vm-down {
+  background: rgba(239, 68, 68, 0.15);
+  border-color: rgba(239, 68, 68, 0.4);
+  color: #fca5a5;
+}
+.vm-tag-pill {
+  font-size: 9px;
+  font-weight: 700;
+  background: rgba(59, 130, 246, 0.2);
+  color: #60a5fa;
+  border: 1px solid rgba(59, 130, 246, 0.4);
+  padding: 0 4px;
+  border-radius: 3px;
+  margin-right: 3px;
+  flex-shrink: 0;
+}

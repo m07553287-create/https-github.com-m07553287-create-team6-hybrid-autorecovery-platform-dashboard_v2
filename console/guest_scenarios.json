@@ -1,0 +1,60 @@
+{
+ "os_demo": {
+  "slots": [
+   "kt-edge",
+   "controller"
+  ],
+  "cmds": [
+   {
+    "t": "kt-edge",
+    "title": "KT Edge · WireGuard 피어와 핸드셰이크",
+    "cmd": "wg show wg0 | grep -E 'peer|endpoint|allowed ips|latest handshake' | head -12"
+   },
+   {
+    "t": "kt-edge",
+    "title": "KT Edge → 온프렘 s1 터널 응답",
+    "cmd": "ping -c 4 -i 0.4 -W 2 10.200.0.2 | tail -2"
+   },
+   {
+    "t": "controller",
+    "title": "OpenStack 컨트롤러 · 하이퍼바이저",
+    "cmd": "source /root/keystonerc_admin && openstack hypervisor list -c 'Hypervisor Hostname' -c State -c 'Host IP' || echo '[확인 필요] openstack CLI'"
+   },
+   {
+    "t": "controller",
+    "title": "Neutron(OVN) 서브넷 — 앱망·DB망·위키망",
+    "cmd": "openstack subnet list -c Name -c Subnet -c Gateway"
+   },
+   {
+    "t": "controller",
+    "title": "라우터별 외부 주소와 SNAT",
+    "cmd": "for r in rt-edge rt-data rt-wiki; do printf '%-8s ' $r; openstack router show $r -f value -c external_gateway_info 2>/dev/null | grep -oE \"ip_address['\\\"]: ['\\\"][0-9.]+|enable_snat['\\\"]: (True|False|true|false)\" | tr '\\n' ' '; echo; done"
+   },
+   {
+    "t": "controller",
+    "title": "인스턴스와 주소 — FIP는 k8s-cp1에만",
+    "cmd": "openstack server list --all-projects -c Name -c Status -c Networks"
+   },
+   {
+    "t": "controller",
+    "title": "db-01 — 배치 노드와 주소",
+    "cmd": "openstack server show db-01 -f yaml -c name -c addresses -c OS-EXT-SRV-ATTR:host -c status || echo '[확인 필요] db-01'"
+   },
+   {
+    "t": "controller",
+    "title": "sg-db 인바운드 규칙",
+    "cmd": "source /root/keystonerc_figteam && openstack security group rule list sg-db --ingress -c 'IP Protocol' -c 'IP Range' -c 'Port Range' || echo '[확인 필요] sg-db'"
+   },
+   {
+    "t": "kt-edge",
+    "title": "KT Edge → WireGuard → s1 VIP → 파드",
+    "cmd": "curl -s -m5 -o /dev/null -w 'VIP 10.10.1.100/healthz → HTTP %{http_code} (%{time_total}s)\\n' http://10.10.1.100/healthz"
+   },
+   {
+    "t": "kt-edge",
+    "title": "방금 들어온 요청 (nginx access log)",
+    "cmd": "tail -3 /var/log/nginx/access.log | cut -c1-160"
+   }
+  ]
+ }
+}

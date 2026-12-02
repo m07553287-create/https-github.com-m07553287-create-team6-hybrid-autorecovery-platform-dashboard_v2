@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>통합 터미널 · FIGTEAM</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Pretendard:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+  <style>
+    :root { --bg: #090d16; --surface: #0f172a; --surface-border: #1e293b; --surface-card: #141e33; --surface-hover: #1e2a47;
+      --text-main: #f8fafc; --text-sub: #94a3b8; --text-muted: #64748b; --primary: #2563eb; --primary-hover: #1d4ed8;
+      --blue: #38bdf8; --green: #10b981; --yellow: #f59e0b; --border-color: #334155; --font-mono: 'JetBrains Mono', monospace;
+      --header-h: 52px; --footer-h: 84px; --cfg-dock-h: 0px; --taskbar-h: 0px; --bottom-bar-total: calc(var(--footer-h, 84px) + var(--cfg-dock-h, 0px) + var(--taskbar-h, 0px)); }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { width: 100%; height: 100vh; overflow: hidden; background: var(--bg); color: var(--text-main);
+      font-family: 'Pretendard', -apple-system, BlinkMacSystemFont, system-ui, sans-serif; }
+    .manual-desc { font-size: 13px; color: var(--text-sub); line-height: 1.5; }
+/*TERM_CSS*/
+  </style>
+</head>
+<body data-page="term">
+  <!-- TOP HEADER (FHD FIXED) -->
+  <header>
+    <div class="header-left">
+      <div class="brand-title">
+        <span>FIGTEAM 하이브리드 멀티클라우드</span>
+        <span class="brand-tag">v2.0 FHD</span>
+      </div>
+      <div class="header-clock-timer">
+        <span id="current-clock">2026-11-26 00:00:00 KST</span>
+        <span>·</span>
+        <button type="button" class="header-live-btn" id="header-live-btn" onclick="if(typeof dashToggleLive==='function')dashToggleLive();" title="실시간 인스턴스 텔레메트리 업데이트 토글 (평시 기본 OFF, 새로고침해도 OFF)">
+          <div class="pulse-dot live-indicator-dot"></div>
+          <span id="timer-label">LIVE OFF</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- COMPACT HEADER INFRA SUMMARY (공간 확보를 위한 간소화 요약) -->
+    <div class="header-infra-status header-infra-summary">
+      <div class="infra-badge-item header-summary-item" title="상세 인프라 자원 및 내부/외부 속도는 최하단 고정 푸터에서 전체 출력됩니다.">
+        <span class="infra-badge-name">인프라 전체</span>
+        <span class="infra-badge-state state-green" id="header-summary-badge">정상 7/7 (VM 3/3)</span>
+      </div>
+    </div>
+
+    <!-- NAVIGATION & LOGOUT -->
+    <div class="header-right">
+      <div class="fs-ctl" role="group" aria-label="글자 크기" title="글자 크기 조절">
+        <button type="button" class="fs-btn" onclick="figFont(-1)" aria-label="글자 작게">가−</button>
+        <button type="button" class="fs-btn" onclick="figFont(0)" aria-label="글자 기본" title="기본으로">가</button>
+        <button type="button" class="fs-btn" onclick="figFont(1)" aria-label="글자 크게">가+</button>
+      </div>
+      <button type="button" class="nav-btn" id="btn-tab-dashboard" onclick="location.href='/'">대시보드</button>
+      <button type="button" class="nav-btn" id="btn-tab-settings" onclick="location.href='/#cfg/kt-edge'">설계/설정</button>
+      <button type="button" class="nav-btn active" id="btn-tab-console" onclick="location.href='/term/'">콘솔</button>
+      <a class="nav-btn" id="btn-tab-hub" href="/api/ai/hub" onclick="try{const p=JSON.parse(localStorage.getItem('fig.access.profile_v1')||'{}');const u=p.member||localStorage.getItem('fig.term.user')||'';const ak=p.access_key||'';let q=[];if(u)q.push('member='+encodeURIComponent(u));if(ak)q.push('access_key='+encodeURIComponent(ak));if(q.length)this.href='/api/ai/hub?'+q.join('&');}catch(e){}" style="text-decoration:none;" title="협업 허브">협업 허브</a>
+      <div class="g-user-badge" id="portal-user-badge" style="display:none;">
+        <span class="g-user-dot"></span>
+        <span class="g-user-name" id="portal-user-name"></span>
+        <span class="g-user-key" id="portal-user-key"></span>
+      </div>
+      <button type="button" class="logout-btn" id="logout-btn" onclick="csTermLogout()" style="display:none;">로그아웃</button>
+    </div>
+  </header>
+
+  <noscript>통합 터미널은 자바스크립트가 필요합니다.</noscript>
+  <script>
+    function cfgEsc(t) { return String(t == null ? '' : t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
+    function wikiToast(msg) {
+      let t = document.getElementById('wk-toast');
+      if (!t) { t = document.createElement('div'); t.id = 'wk-toast'; t.setAttribute('role', 'status'); document.body.appendChild(t); }
+      t.textContent = msg; t.classList.add('show'); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('show'), 2600);
+    }
+    // 글자 크기 조절
+    var FIG_FS = [0.85, 0.925, 1, 1.1, 1.25, 1.4], FIG_FS_BASE = 2;
+    function figFont(dir) {
+      var i;
+      try { i = parseInt(localStorage.getItem('fig.fs'), 10); } catch (e) {}
+      if (isNaN(i)) i = FIG_FS_BASE;
+      if (dir === 1) i = Math.min(FIG_FS.length - 1, i + 1);
+      else if (dir === -1) i = Math.max(0, i - 1);
+      else if (dir === 0) i = FIG_FS_BASE;
+      try { localStorage.setItem('fig.fs', i); } catch (e) {}
+      var z = FIG_FS[i];
+      var el = document.getElementById('cs-root'); if (el) el.style.zoom = z;
+    }
+    // 실시간 시계
+    function updateClock() {
+      const now = new Date();
+      const pad = n => String(n).padStart(2, '0');
+      const timeStr = `${now.getFullYear()}-${pad(now.getMonth()+1)}-${pad(now.getDate())} ${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())} KST`;
+      const clockEl = document.getElementById('current-clock');
+      if (clockEl) clockEl.textContent = timeStr;
+    }
+    setInterval(updateClock, 1000);
+    updateClock();
+    // 사용자 배지 동기화
+    function csTermSyncUserBadge() {
+      try {
+        const prof = JSON.parse(localStorage.getItem('fig.access.profile_v1') || 'null');
+        const badge = document.getElementById('portal-user-badge');
+        const nameEl = document.getElementById('portal-user-name');
+        const keyEl = document.getElementById('portal-user-key');
+        const logoutBtn = document.getElementById('logout-btn');
+        if (prof && prof.member) {
+          if (badge) badge.style.display = 'flex';
+          if (nameEl) nameEl.textContent = prof.member;
+          if (keyEl) keyEl.textContent = prof.access_key ? ('#' + prof.access_key.slice(-4)) : '';
+          if (logoutBtn) logoutBtn.style.display = 'inline-block';
+        }
+      } catch (e) {}
+    }
+    function csTermLogout() {
+      try {
+        sessionStorage.clear();
+        localStorage.removeItem('fig.access.profile_v1');
+      } catch (e) {}
+      location.href = '/';
+    }
+    window.addEventListener('DOMContentLoaded', () => {
+      csTermSyncUserBadge();
+      figFont();
+    });
+/*TERM_JS*/
+  </script>
+  <!-- FIXED BOTTOM INFRASTRUCTURE FOOTER BAR (최하단 공동 영역 풋터고정 네비게이션) -->
+  <footer class="footer-infra-bar" id="footer-infra-bar">
+    <div class="footer-infra-container">
+      <div class="footer-infra-title">
+        <span class="footer-indicator-dot"></span>
+        <span class="footer-title-text">인프라 실측 종합</span>
+      </div>
+      <div class="footer-infra-status" id="footer-infra-status">
+        <!-- JS dashInfraStatus()가 인스턴스 자원, AWS, KT Cloud, 온프렘·OpenStack, 내부/외부 속도, 최저속, 점검, 수집 시각 전체 출력 -->
+      </div>
+      <div class="footer-infra-right">
+        <button type="button" class="footer-live-badge-btn" onclick="dashToggleLive()" title="LIVE 실시간 수집 토글 (1초 / 10초)">
+          <span class="pulse-dot live-indicator-dot"></span>
+          <span class="footer-live-label" id="footer-live-label">LIVE OFF</span>
+        </button>
+      </div>
+    </div>
+  </footer>
+</body>
+</html>
