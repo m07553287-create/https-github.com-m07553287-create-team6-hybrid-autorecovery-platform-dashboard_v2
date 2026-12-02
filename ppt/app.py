@@ -596,12 +596,117 @@ def default_media_state(slide=1):
     return {
         "slide": slide,
         "media_id": "",
+        "phase": "idle",
         "playing": False,
         "time": 0.0,
         "updated_at": 0.0,
+        "start_at": 0.0,
+        "barrier_id": 0,
+        "barrier_expected": [],
+        "barrier_ready": [],
+        "barrier_deadline": 0.0,
         "actor": "",
         "sender_cid": "",
         "seq": 0,
+    }
+
+
+def _release_barrier_locked(now_t: float):
+    ms = ppt_state.get("media_state") or {}
+    if ms.get("phase") != "preparing":
+        return False
+    ms["phase"] = "playing"
+    ms["playing"] = True
+    ms["updated_at"] = now_t
+    ms["start_at"] = now_t + 0.22
+    ms["seq"] = int(ms.get("seq") or 0) + 1
+    ppt_state["media_state"] = ms
+    ppt_state["last_updated"] = now_t
+    notify_state_change_locked()
+    return True
+
+
+def _barrier_watchdog_loop():
+    while True:
+        time.sleep(0.05)
+        now_t = time.time()
+        with ppt_lock:
+            ms = ppt_state.get("media_state") or {}
+            if ms.get("phase") == "preparing":
+                expected = ms.get("barrier_expected") or []
+                ready = ms.get("barrier_ready") or []
+                deadline = float(ms.get("barrier_deadline") or 0.0)
+                if (expected and len(ready) >= len(expected)) or (deadline > 0 and now_t >= deadline):
+                    _release_barrier_locked(now_t)
+
+
+def compute_sync_floor_locked(now_t: float) -> dict:
+    cur_slide = int(ppt_state.get("current_slide") or 1)
+    ms = ppt_state.get("media_state") or {}
+    viewers = []
+    presenter_t = None
+    any_buffering = False
+    buffering_name = ""
+
+    for p in ppt_state["participants"].values():
+        age = now_t - float(p.get("last_seen", 0.0))
+        if age > 8.0:
+            continue
+        if int(p.get("mslide") or 0) != cur_slide:
+            continue
+        mcur = float(p.get("mcur", -1.0))
+        if mcur < 0:
+            continue
+        rep_age = max(0.0, now_t - float(p.get("m_reported_at") or now_t))
+        mbuf = bool(p.get("mbuf", False)) and rep_age < 4.0
+        mplay = bool(p.get("mplay", False))
+        est_t = mcur + (rep_age if (mplay and not mbuf) else 0.0)
+
+        if p.get("role") == "presenter":
+            presenter_t = est_t
+        else:
+            viewers.append({
+                "cid": p.get("cid", ""),
+                "name": p.get("name", "시청자"),
+                "role": p.get("role", "viewer"),
+                "est_t": est_t,
+                "mbuf": mbuf,
+                "mplay": mplay,
+            })
+            if mbuf and not any_buffering:
+                any_buffering = True
+                buffering_name = p.get("name", "시청자")
+
+    if not viewers:
+        return {
+            "active": False,
+            "viewers_count": 0,
+            "min_time": -1.0,
+            "presenter_time": round(presenter_t, 3) if presenter_t is not None else -1.0,
+            "lag_sec": 0.0,
+            "slowest_name": "",
+            "slowest_role": "",
+            "any_buffering": False,
+            "buffering_name": "",
+        }
+
+    # ZEP 공유창이 있으면 ZEP과 전체 시청자 중 가장 느린 쪽을 기준으로 삼음
+    slowest = min(viewers, key=lambda x: x["est_t"])
+    if presenter_t is None and ms.get("playing"):
+        base_ref = float(ms.get("start_at") or ms.get("updated_at") or now_t)
+        presenter_t = max(0.0, float(ms.get("time") or 0.0) + max(0.0, now_t - base_ref))
+    lag_sec = round((presenter_t - slowest["est_t"]), 3) if presenter_t is not None else 0.0
+
+    return {
+        "active": True,
+        "viewers_count": len(viewers),
+        "min_time": round(slowest["est_t"], 3),
+        "presenter_time": round(presenter_t, 3) if presenter_t is not None else -1.0,
+        "lag_sec": lag_sec,
+        "slowest_name": slowest["name"],
+        "slowest_role": slowest["role"],
+        "any_buffering": any_buffering,
+        "buffering_name": buffering_name,
     }
 
 
@@ -615,6 +720,7 @@ def default_state():
         "slides": [],
         "media": [],
         "media_state": default_media_state(1),
+        "pace_mode": "slowest",
         "current_slide": 1,
         "total_slides": 3,
         "presenter": "이근규",
@@ -1084,6 +1190,7 @@ class PptHandler(BaseHTTPRequestHandler):
                         "current_slide": ppt_state["current_slide"],
                         "presenter": ppt_state["presenter"],
                         "presenter_lock": ppt_state.get("presenter_lock", True),
+                        "pace_mode": ppt_state.get("pace_mode", "slowest"),
                         "media_state": ppt_state.get("media_state"),
                         "preload_cmd_id": ppt_state.get("preload_cmd_id", 0),
                         "preload_cmd_by": ppt_state.get("preload_cmd_by", ""),
@@ -1106,6 +1213,7 @@ class PptHandler(BaseHTTPRequestHandler):
                                 "current_slide": ppt_state["current_slide"],
                                 "presenter": ppt_state["presenter"],
                                 "presenter_lock": ppt_state.get("presenter_lock", True),
+                                "pace_mode": ppt_state.get("pace_mode", "slowest"),
                                 "media_state": ppt_state.get("media_state"),
                                 "preload_cmd_id": ppt_state.get("preload_cmd_id", 0),
                                 "preload_cmd_by": ppt_state.get("preload_cmd_by", ""),
@@ -1141,6 +1249,16 @@ class PptHandler(BaseHTTPRequestHandler):
                 vpct = 0
             vstatus = (qs.get("vstatus", ["idle"])[0] or "idle")[:16]
             audio_ok = (qs.get("audio", ["0"])[0] == "1")
+            try:
+                mcur = float(qs.get("mcur", ["-1"])[0] or -1.0)
+            except Exception:
+                mcur = -1.0
+            mbuf = (qs.get("mbuf", ["0"])[0] == "1")
+            mplay = (qs.get("mplay", ["0"])[0] == "1")
+            try:
+                mslide = int(qs.get("mslide", ["0"])[0] or 0)
+            except Exception:
+                mslide = 0
             now_t = time.time()
             with ppt_lock:
                 mp4_total = sum(1 for m in ppt_state.get("media", []) if m.get("kind") == "video")
@@ -1155,6 +1273,11 @@ class PptHandler(BaseHTTPRequestHandler):
                     "vpct": vpct if vtotal > 0 else 100,
                     "vstatus": vstatus if vtotal > 0 else "ready",
                     "audio_ok": audio_ok,
+                    "mcur": mcur,
+                    "mbuf": mbuf,
+                    "mplay": mplay,
+                    "mslide": mslide,
+                    "m_reported_at": now_t,
                     "last_seen": now_t,
                 }
                 stale = [k for k, v in ppt_state["participants"].items() if now_t - v.get("last_seen", 0) > 25]
@@ -1213,6 +1336,7 @@ class PptHandler(BaseHTTPRequestHandler):
                 snap["server_now"] = now_t
                 snap["cdn_enabled"] = git_cdn_enabled()
                 snap["readiness_summary"] = readiness_summary
+                snap["sync_floor"] = compute_sync_floor_locked(now_t)
                 snap["participant_names"] = sorted({v["name"] for v in ppt_state["participants"].values() if v.get("name")})
                 snap.pop("participants", None)
             self.send_json(snap)
@@ -1258,6 +1382,87 @@ class PptHandler(BaseHTTPRequestHandler):
                             ppt_state["updated_by"] = actor
                         save_state_locked()
                         notify_state_change_locked()
+                    elif act == "media_prepare":
+                        if ppt_state.get("presenter_lock") and actor and actor != ppt_state.get("presenter"):
+                            self.send_json({
+                                "status": "denied",
+                                "message": f"동영상 제어는 현재 진행자('{ppt_state.get('presenter')}')만 동기화할 수 있습니다.",
+                                "presenter": ppt_state.get("presenter"),
+                            }, status=403)
+                            return
+                        now_t = time.time()
+                        prev_ms = ppt_state.get("media_state") or {}
+                        prev_seq = int(prev_ms.get("seq") or 0)
+                        prev_bid = int(prev_ms.get("barrier_id") or 0)
+                        sender_cid = str(data.get("cid") or "")[:48]
+                        active_cids = [
+                            cid for cid, p in ppt_state["participants"].items()
+                            if now_t - float(p.get("last_seen", 0.0)) <= 12.0
+                        ]
+                        if sender_cid and sender_cid not in active_cids:
+                            active_cids.append(sender_cid)
+                        req_slide = int(data.get("slide") or ppt_state["current_slide"])
+                        req_mid = str(data.get("media_id") or "")[:64]
+                        req_time = max(0.0, float(data.get("time") or 0.0))
+                        # 다른 접속자가 없거나 진행자 단독 모드면 배리어 없이 즉시 출발
+                        if len(active_cids) <= 1 or ppt_state.get("pace_mode") != "slowest":
+                            ppt_state["media_state"] = {
+                                "slide": req_slide,
+                                "media_id": req_mid,
+                                "phase": "playing",
+                                "playing": True,
+                                "time": req_time,
+                                "updated_at": now_t,
+                                "start_at": now_t + 0.12,
+                                "barrier_id": prev_bid + 1,
+                                "barrier_expected": active_cids,
+                                "barrier_ready": list(active_cids),
+                                "barrier_deadline": now_t,
+                                "actor": actor or ppt_state.get("presenter", ""),
+                                "sender_cid": sender_cid,
+                                "seq": prev_seq + 1,
+                            }
+                        else:
+                            ppt_state["media_state"] = {
+                                "slide": req_slide,
+                                "media_id": req_mid,
+                                "phase": "preparing",
+                                "playing": False,
+                                "time": req_time,
+                                "updated_at": now_t,
+                                "start_at": 0.0,
+                                "barrier_id": prev_bid + 1,
+                                "barrier_expected": active_cids,
+                                "barrier_ready": [sender_cid] if sender_cid else [],
+                                "barrier_deadline": now_t + 2.5,
+                                "actor": actor or ppt_state.get("presenter", ""),
+                                "sender_cid": sender_cid,
+                                "seq": prev_seq + 1,
+                            }
+                        ppt_state["last_updated"] = now_t
+                        notify_state_change_locked()
+                    elif act == "media_ready":
+                        now_t = time.time()
+                        req_bid = int(data.get("barrier_id") or 0)
+                        ready_cid = str(data.get("cid") or "")[:48]
+                        ms = ppt_state.get("media_state") or {}
+                        if ms.get("phase") == "preparing" and req_bid == int(ms.get("barrier_id") or 0) and ready_cid:
+                            rlist = list(ms.get("barrier_ready") or [])
+                            if ready_cid not in rlist:
+                                rlist.append(ready_cid)
+                                ms["barrier_ready"] = rlist
+                            expected = ms.get("barrier_expected") or []
+                            if expected and all(ec in rlist for ec in expected):
+                                _release_barrier_locked(now_t)
+                            else:
+                                notify_state_change_locked()
+                    elif act == "toggle_pace_mode":
+                        req_mode = str(data.get("mode") or "").strip()
+                        if req_mode not in ("slowest", "presenter"):
+                            req_mode = "presenter" if ppt_state.get("pace_mode", "slowest") == "slowest" else "slowest"
+                        ppt_state["pace_mode"] = req_mode
+                        ppt_state["last_updated"] = time.time()
+                        notify_state_change_locked()
                     elif act == "media_sync":
                         if ppt_state.get("presenter_lock") and actor and actor != ppt_state.get("presenter"):
                             self.send_json({
@@ -1267,17 +1472,23 @@ class PptHandler(BaseHTTPRequestHandler):
                             }, status=403)
                             return
                         now_t = time.time()
-                        prev_seq = int((ppt_state.get("media_state") or {}).get("seq") or 0)
+                        prev_ms = ppt_state.get("media_state") or {}
+                        prev_seq = int(prev_ms.get("seq") or 0)
                         lead_ms = max(0, min(1500, int(data.get("lead_ms") or 0)))
                         playing_flag = bool(data.get("playing", False))
                         start_at = (now_t + lead_ms / 1000.0) if (playing_flag and lead_ms > 0) else now_t
                         ppt_state["media_state"] = {
                             "slide": int(data.get("slide") or ppt_state["current_slide"]),
                             "media_id": str(data.get("media_id") or "")[:64],
+                            "phase": "playing" if playing_flag else "paused",
                             "playing": playing_flag,
                             "time": max(0.0, float(data.get("time") or 0.0)),
                             "updated_at": now_t,
                             "start_at": start_at,
+                            "barrier_id": int(prev_ms.get("barrier_id") or 0),
+                            "barrier_expected": prev_ms.get("barrier_expected") or [],
+                            "barrier_ready": prev_ms.get("barrier_ready") or [],
+                            "barrier_deadline": 0.0,
                             "actor": actor or ppt_state.get("presenter", ""),
                             "sender_cid": str(data.get("cid") or "")[:48],
                             "seq": prev_seq + 1,
@@ -1310,6 +1521,7 @@ class PptHandler(BaseHTTPRequestHandler):
                     "current_slide": ppt_state["current_slide"],
                     "presenter": ppt_state["presenter"],
                     "presenter_lock": ppt_state.get("presenter_lock", True),
+                    "pace_mode": ppt_state.get("pace_mode", "slowest"),
                     "media_state": ppt_state.get("media_state"),
                     "preload_cmd_id": ppt_state.get("preload_cmd_id", 0),
                 })
@@ -1646,6 +1858,7 @@ class LivePptHTTPServer(ThreadingHTTPServer):
 
 
 if __name__ == "__main__":
+    threading.Thread(target=_barrier_watchdog_loop, daemon=True, name="barrier-watchdog").start()
     server = LivePptHTTPServer((HOST, PORT), PptHandler)
-    print(f"[figteam-ppt] listening on http://{HOST}:{PORT} (pptx={bool(find_soffice())}, pdf={bool(find_pdftoppm())}, sse=True)")
+    print(f"[figteam-ppt] listening on http://{HOST}:{PORT} (pptx={bool(find_soffice())}, pdf={bool(find_pdftoppm())}, sse=True, barrier=True)")
     server.serve_forever()
