@@ -469,6 +469,25 @@
     gap: 10px;
     backdrop-filter: blur(6px);
   }
+  /* 입장 게이트 — 브라우저는 화면을 한 번 클릭하기 전에는 소리를 막는다(우회 불가). 놓치지 않게 화면 전체로 안내 */
+  #audio-gate {
+    position: fixed; inset: 0; z-index: 2000;
+    display: none; align-items: center; justify-content: center;
+    background: rgba(2, 6, 23, 0.72); backdrop-filter: blur(3px); cursor: pointer;
+  }
+  #audio-gate.show { display: flex; }
+  #audio-gate .ag-card {
+    text-align: center; padding: 34px 46px; border-radius: 22px;
+    background: rgba(15, 23, 42, 0.96); border: 3px solid #f59e0b;
+    box-shadow: 0 24px 80px rgba(0, 0, 0, 0.8); color: #fef3c7; max-width: 720px;
+  }
+  #audio-gate .ag-icon { font-size: 64px; line-height: 1; margin-bottom: 14px; }
+  #audio-gate .ag-title { font-size: 30px; font-weight: 900; margin-bottom: 10px; }
+  #audio-gate .ag-sub { font-size: 15px; color: #cbd5e1; line-height: 1.6; }
+  #audio-gate .ag-btn {
+    display: inline-block; margin-top: 20px; padding: 14px 34px; border-radius: 999px;
+    background: #f59e0b; color: #020617; font-size: 20px; font-weight: 900;
+  }
   #audio-unlock-banner .au-btn {
     background: #f59e0b;
     color: #020617;
@@ -783,6 +802,15 @@
   <span class="au-btn">클릭하여 소리 켜기</span>
 </div>
 
+<div id="audio-gate" onclick="audioGateEnter()" role="button" aria-label="클릭해서 소리 켜기">
+  <div class="ag-card">
+    <div class="ag-icon">🔊</div>
+    <div class="ag-title" id="audio-gate-title">클릭해서 입장 (소리 켜기)</div>
+    <div class="ag-sub" id="audio-gate-sub">브라우저는 화면을 한 번 클릭하기 전에는 영상 소리를 막습니다.<br>한 번만 누르면 진행자가 재생하는 영상이 소리와 함께 함께 재생됩니다.</div>
+    <div class="ag-btn">▶ 입장하기</div>
+  </div>
+</div>
+
 <!-- 공유화면·참가자별 PPT 전체 통합 동기화 현황 & 강제 동기화 모달 -->
 <div class="modal-overlay" id="readiness-modal" onclick="if(event.target===this)closeReadinessModal()">
   <div class="modal-card modal-lg">
@@ -913,6 +941,21 @@ if (isGuestCastMode) {
     if (!document.fullscreenElement) document.documentElement.requestFullscreen().catch(() => {});
     else document.exitFullscreen().catch(() => {});
   });
+}
+
+// 입장 게이트: 클릭(사용자 동작) 안에서 소리 잠금을 풀고, 지금 재생 중인 영상 상태를 다시 적용해 소리와 함께 이어서 재생
+function audioGateEnter() {
+  if (!audioUnlocked) unlockAllAudio();
+  try { pollPptState(true); } catch (e) {}
+}
+function audioGateInit() {
+  const gate = document.getElementById('audio-gate');
+  if (!gate || audioUnlocked) return;
+  if (isGuestCastMode) {
+    document.getElementById('audio-gate-title').textContent = '📺 송출 화면 — 한 번 클릭해 주세요';
+    document.getElementById('audio-gate-sub').innerHTML = '클릭하기 전에는 영상·웹 시연 소리가 ZEP 로 나가지 않습니다.<br>이 창은 별도 창(탭 아님)으로 띄운 채 공유하세요. 더블클릭하면 전체화면.';
+  }
+  gate.classList.add('show');
 }
 
 function openZepCastWindow() {
@@ -1108,6 +1151,8 @@ function unlockAllAudio() {
   audioUnlocked = true;
   const banner = document.getElementById('audio-unlock-banner');
   if (banner) banner.style.display = 'none';
+  const gate = document.getElementById('audio-gate');
+  if (gate) gate.classList.remove('show');
   try {
     const AC = window.AudioContext || window.webkitAudioContext;
     if (AC) {
@@ -2617,7 +2662,13 @@ function webEmbedFor(idx) {
   const manual = webEmbedMap[String(idx)];
   if (manual) return { url: manual, box: WEB_FULL_BOX, label: '수동 연결' };
   const s = (webSlots || []).find(w => Number(w.slide) === Number(idx) && webClips[w.clip]);
-  return s ? { url: webClips[s.clip], box: s, label: s.clip } : null;
+  return s ? { url: webClips[s.clip], box: webUsableBox(s), label: s.clip } : null;
+}
+// 표식 도형이 글자 크기만 하면(Canva 의 'WEP_CLIP01' 글상자 12%×6% 등) 시연이 우표 크기로 줄어든다 → 제목 아래 본문 영역으로 넓힌다
+const WEB_BODY_BOX = { left: 4, top: 15, width: 92, height: 81 };
+function webUsableBox(b) {
+  if (!b || Number(b.width) < 35 || Number(b.height) < 30) return WEB_BODY_BOX;
+  return b;
 }
 function webFirstEmbed() {
   const keys = Object.keys(webEmbedMap);
@@ -2749,7 +2800,11 @@ function webRenderPanel() {
   else if (st.phase === 'done') { state = '✔ 시연 완료 — 다음 장으로 넘기세요'; pct = 100; }
   else if (st.phase === 'ready') { state = `✅ 준비됨 · 터미널 ${st.terms_ready}/${st.terms_total}`; }
   else { state = '⏳ 준비 중' + (st.terms_total ? ` · 터미널 ${st.terms_ready}/${st.terms_total}` : ''); }
-  const warn = fresh && st.msg ? st.msg : '';
+  const rsz = (typeof lastReadinessSummary === 'object' && lastReadinessSummary) || {};
+  let warn = fresh && st.msg ? st.msg : '';
+  if (!warn && Number(rsz.zep_count) > 0 && Number(rsz.zep_audio_count) < Number(rsz.zep_count)) {
+    warn = '송출 화면이 아직 클릭되지 않아 소리가 막혀 있습니다 — 송출 창에서 [입장하기]를 한 번 누르세요';
+  }
   const running = fresh && st.phase === 'running';
   const html = `
     <div class="wp-top"><span class="wp-title">🖥 라이브 시연</span><span class="wp-sub">송출 화면(ZEP)에서 재생·음성 · ${cfgEscPpt(url)}</span></div>
@@ -2760,6 +2815,7 @@ function webRenderPanel() {
       <button type="button" class="go" onclick="webCommand('start')" ${running ? 'disabled' : ''}>▶ 시연 시작</button>
       <button type="button" onclick="webCommand('reset')">↺ 처음부터</button>
       <button type="button" onclick="nextSlide()">다음 장 ▶</button>
+      ${fresh ? '' : '<button type="button" class="go" onclick="openZepCastWindow()" title="이 컴퓨터에 송출 화면(?view=zep)을 새 창으로 엽니다 — ZEP 에서는 이 창을 공유">📺 송출 화면 열기</button>'}
       <button type="button" onclick="configureWebEmbed()">주소 변경</button>
     </div>`;
   // 폴링(400ms)마다 다시 그리지 않도록 내용이 바뀐 경우만 교체 (버튼 클릭 유실 방지)
@@ -3701,6 +3757,7 @@ function connectPptSse() {
 }
 
 // 초기화
+audioGateInit();
 initThumbnails();
 renderSlide(1);
 connectPptSse();
