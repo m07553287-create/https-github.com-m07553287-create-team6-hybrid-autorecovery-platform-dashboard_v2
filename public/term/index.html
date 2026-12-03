@@ -4182,9 +4182,9 @@
         { name: 'KT Edge → KT 파드', at: 54, hot: ['user', 'edge', 'ktw'] }
       ],
       events: [
-        { at: 0, cap: '노트북 한 대의 한계를 KT Cloud 워커로 넘습니다. 준비해 둔 예비 VM ktk8s-w1을 켜 두었습니다.' },
+        { at: 0, cap: '노트북 한 대의 한계를 KT Cloud의 별도 자원으로 넘습니다. 평소 꺼 두는 예비 VM ktk8s-w1(2 vCPU · 4GB)을 켜 두었습니다.' },
         { at: 3, t: 'k8s-cp1', title: 'cp1 · 클러스터 노드 (site 라벨)', cmd: "sudo k3s kubectl get nodes -L site" },
-        { at: 10, cap: 'k8s-w2가 KT Cloud 노드(site=ktcloud)입니다. 온프렘 마스터 cp1에 WireGuard 10.200.0.5로 붙어 있습니다.' },
+        { at: 10, cap: 'site=ktcloud 노드는 온프렘 자원이 아니라 KT Cloud의 별도 자원 ktk8s-w1입니다(노드 이름 k8s-w2). WireGuard 10.200.0.5로 온프렘 마스터 cp1에 붙었습니다.' },
         { at: 14, t: 'kt-edge', title: 'KT Edge · KT 워커 터널', cmd: "wg show wg0 | grep -A3 '10.200.0.5/32' | sed 's/^ *//'; ping -c 3 -i 0.4 -W 2 10.200.0.5 | tail -1" },
         { at: 22, cap: 'KT 워커에는 taint를 걸어 두었습니다. 운영 민원 앱은 넘어오지 않고, 허용한 파드만 올라갑니다.' },
         { at: 24, t: 'k8s-cp1', title: 'cp1 · KT 노드 taint', cmd: "sudo k3s kubectl describe node k8s-w2 | grep -E '^Taints|^ +site='" },
