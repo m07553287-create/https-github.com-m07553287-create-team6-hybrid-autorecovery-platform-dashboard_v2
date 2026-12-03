@@ -2555,6 +2555,10 @@ class PptHandler(BaseHTTPRequestHandler):
                             # 발표 준비: 전원 LIVE ON + 슬라이드 0(대기 화면) 고정, 기록 초기화
                             talk.update({"phase": "ready", "started_at": 0.0, "started_by": "", "ended_at": 0.0,
                                          "prepared_by": who, "log": []})
+                            # 발표 준비를 누른 사람이 최초 진행자 (발표 시작을 다른 사람이 누르면 그 사람으로 바뀜)
+                            ppt_state["presenter"] = who
+                            ppt_state["presenter_lock"] = True
+                            ppt_state["updated_by"] = who
                             ppt_state["current_slide"] = 1
                             ppt_state["media_state"] = default_media_state(1)
                         elif act == "talk_start":
@@ -2575,6 +2579,8 @@ class PptHandler(BaseHTTPRequestHandler):
                             keep = {"durs": talk.get("durs") or {}, "wpm": talk.get("wpm", 110)}
                             talk = default_talk()
                             talk.update(keep)
+                            # 준비 취소·초기화: 진행자 잠금 해제 (개인 연습으로 자유롭게)
+                            ppt_state["presenter_lock"] = False
                         elif act == "talk_dur":
                             try:
                                 sno = int(data.get("slide") or 0)

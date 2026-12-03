@@ -1568,10 +1568,17 @@
   .more-menu-pop .mm-item:hover { background:#1e293b; }
   #presenter-badge:hover { filter:brightness(1.15); }
   /* 개인 연습 / 발표 모드 전환 · 발표 진행 중 배너 */
-  .talk-bar .tb-mode { display:inline-flex; border:1px solid #334155; border-radius:8px; overflow:hidden; flex-shrink:0; }
-  .talk-bar .tb-mode button { border:0; border-radius:0; background:#0f172a; color:#94a3b8; padding:4px 10px; }
-  .talk-bar .tb-mode button.on { background:#1d4ed8; color:#fff; }
-  .talk-bar .tb-mode button.on.join { background:#b91c1c; }
+  .talk-bar .tb-switch { display:inline-flex; align-items:center; gap:7px; flex-shrink:0; background:#0f172a; border:1px solid #334155; border-radius:999px; padding:3px 10px 3px 8px; cursor:pointer; color:#94a3b8; }
+  .talk-bar .tb-switch:hover { border-color:#64748b; }
+  .talk-bar .tb-switch .sw-off, .talk-bar .tb-switch .sw-on { font-size:11px; font-weight:800; }
+  .talk-bar .tb-switch .sw-off { color:#93c5fd; } .talk-bar .tb-switch .sw-on { color:#475569; }
+  .talk-bar .tb-switch .sw-track { position:relative; width:38px; height:20px; border-radius:999px; background:#1e3a8a; transition:background .2s; flex-shrink:0; }
+  .talk-bar .tb-switch .sw-knob { position:absolute; top:2px; left:2px; width:16px; height:16px; border-radius:50%; background:#e2e8f0; transition:left .2s; box-shadow:0 1px 3px rgba(0,0,0,.5); }
+  .talk-bar .tb-switch.on .sw-track { background:#b91c1c; } .talk-bar .tb-switch.on.ready .sw-track { background:#b45309; }
+  .talk-bar .tb-switch.on .sw-knob { left:20px; }
+  .talk-bar .tb-switch.on .sw-off { color:#475569; } .talk-bar .tb-switch.on .sw-on { color:#fca5a5; } .talk-bar .tb-switch.on.ready .sw-on { color:#fcd34d; }
+  .talk-bar .tb-switch.locked { cursor:not-allowed; opacity:.9; }
+  .talk-bar .tb-switch .tb-phase { border:0; padding:0 0 0 4px; border-left:1px solid #334155; border-radius:0; }
   .talk-bar .tb-phase.practice { color:#93c5fd; border-color:#3b82f6; }
   .talk-banner { display:none; align-items:center; gap:12px; padding:5px 14px; background:linear-gradient(90deg,#7f1d1d,#450a0a); border-bottom:1px solid #ef4444; color:#fee2e2; font-size:12.5px; font-weight:700; white-space:nowrap; overflow-x:auto; flex-shrink:0; }
   .talk-banner.show { display:flex; }
@@ -1658,10 +1665,10 @@
   <!-- 발표 시간 관리 바: 슬라이드 적정 시간 진행률 · 파트 · 전체 예상 · 실제 경과 -->
   <div class="talk-banner" id="talk-banner"></div>
   <div class="talk-bar" id="talk-bar">
-    <span class="tb-mode" title="개인 연습: 내 화면에서만 독립 진행(기본) · 발표: 팀 공용 발표에 참여(LIVE 고정)">
-      <button type="button" id="tb-mode-practice" onclick="setTalkMode('practice')">🧑 개인 연습</button><button type="button" id="tb-mode-join" onclick="setTalkMode('join')">🎤 발표</button>
-    </span>
-    <span class="tb-phase idle" id="tb-phase">⏱ 연습</span>
+    <button type="button" class="tb-switch" id="tb-switch" role="switch" aria-checked="false" onclick="talkSwitchToggle()" title="OFF: 개인 연습(기본, 내 화면만) · ON: 팀 발표 준비/참여 (LIVE 고정)">
+      <span class="sw-off">개인</span><span class="sw-track"><span class="sw-knob"></span></span><span class="sw-on">발표</span>
+      <span class="tb-phase idle" id="tb-phase">🧑 연습 대기</span>
+    </button>
     <span class="tb-slide" id="tb-slide">-</span>
     <div class="tb-track" title="이 슬라이드 적정 시간 대비 경과"><div class="tb-fill" id="tb-fill"></div><b id="tb-track-txt">0:00 / 0:00</b></div>
     <span class="tb-chip" id="tb-state">-</span>
@@ -4989,7 +4996,7 @@ function toggleSyncMode(forceOn) {
   }
   const wantOn = (typeof forceOn === 'boolean') ? forceOn : !isSyncOn;
   if (!wantOn && talkIsJoin() && (talkState.phase === 'ready' || talkState.phase === 'live')) {
-    showPptToast('발표 ' + (talkState.phase === 'ready' ? '준비' : '중') + '에는 LIVE ON 으로 고정됩니다. 끝내려면 [■ 발표 종료] 또는 [준비 취소]를 누르세요.', true);
+    showPptToast('발표 ' + (talkState.phase === 'ready' ? '준비' : '중') + '에는 LIVE ON 으로 고정됩니다. 끝내려면 [■ 발표 종료] 또는 상단 스위치를 OFF 로 내리세요.', true);
     return;
   }
   if (wantOn) {
@@ -5204,9 +5211,18 @@ function renderTalkBar() {
   }
   const act = talkActual();
   renderTalkBanner();
-  const mp = document.getElementById('tb-mode-practice'), mj = document.getElementById('tb-mode-join');
-  if (mp) mp.className = t.practice ? 'on' : '';
-  if (mj) mj.className = t.practice ? '' : 'on join';
+  const sw = document.getElementById('tb-switch');
+  if (sw) {
+    const swOn = !t.practice;
+    const amPresenter = !!myName && myName === currentPresenter;
+    const locked = swOn && t.phase === 'live' && amPresenter;
+    sw.className = 'tb-switch' + (swOn ? ' on' : '') + (swOn && t.phase === 'ready' ? ' ready' : '') + (locked ? ' locked' : '');
+    sw.setAttribute('aria-checked', swOn ? 'true' : 'false');
+    sw.title = !swOn
+      ? (talkState.phase === 'ready' || talkState.phase === 'live' ? 'ON 으로 켜면 진행 중인 팀 발표에 참여 (LIVE 고정)' : 'ON 으로 켜면 발표 준비 시작 — 전원 슬라이드 0 대기, 내가 최초 진행자')
+      : (t.phase === 'ready' ? (talkState.prepared_by === myName || amPresenter ? 'OFF: 발표 준비 취소 (전원 대기 해제)' : 'OFF: 나만 빠져서 개인 연습')
+        : locked ? '진행자는 ■ 발표 종료 후 끌 수 있습니다' : 'OFF: 개인 연습으로');
+  }
   const live = t.phase === 'live';
   if (cur !== talkLocalSlide) { talkLocalSlide = cur; talkLocalSince = Date.now(); }
   // 측정은 [연습 시작]/[발표 시작] 이후에만 — 시작 전·준비 중에는 0 에 멈춤
@@ -5216,7 +5232,8 @@ function renderTalkBar() {
   ph.className = 'tb-phase ' + (t.practice ? 'practice' : (t.phase || 'idle'));
   ph.innerText = t.practice
     ? ({ idle: '🧑 연습 대기', live: '🧑 연습 중', done: '🧑 연습 끝' }[t.phase] || '🧑 연습 대기')
-    : ({ idle: '🎤 발표 대기', ready: '🎬 발표 준비', live: '🔴 발표 중', done: '🏁 발표 종료' }[t.phase] || '🎤 발표 대기');
+    : ({ idle: '🎤 발표 대기', ready: '🎬 발표 준비 중', live: '🔴 발표 중', done: '🏁 발표 종료' }[t.phase] || '🎤 발표 대기') +
+      ((t.phase === 'ready' || t.phase === 'live') && currentPresenter ? ' · 진행자 ' + currentPresenter : '');
   const it = scriptMap[String(cur)] || {};
   const cn = document.getElementById('cur-slide-num');
   if (cn) { const want = t.phase === 'ready' ? '0' : String(currentSlide); if (cn.innerText !== want) cn.innerText = want; }
@@ -5280,10 +5297,10 @@ function renderTalkBar() {
   }
   // 단계별 버튼
   const btns = {
-    idle: '<button type="button" class="prep" onclick="talkAction(\'talk_prepare\')" title="전원 LIVE ON + 슬라이드 0(대기 화면) 고정">🎬 발표 준비</button>',
-    ready: '<button type="button" class="go" onclick="talkStart()">▶ 발표 시작</button> <button type="button" onclick="talkAction(\'talk_reset\')">준비 취소</button>',
+    idle: '<button type="button" class="prep" onclick="talkPrepare()" title="전원 LIVE ON + 슬라이드 0(대기 화면) 고정 · 내가 최초 진행자">🎬 발표 준비</button>',
+    ready: '<button type="button" class="go" onclick="talkStart()">▶ 발표 시작</button>',
     live: '<button type="button" class="stop" onclick="talkEnd()">■ 발표 종료</button>',
-    done: '<button type="button" class="prep" onclick="talkAction(\'talk_prepare\')">🎬 다시 준비</button> <button type="button" onclick="talkAction(\'talk_reset\')">↺ 초기화</button>',
+    done: '<button type="button" class="prep" onclick="talkPrepare()">🎬 다시 준비</button> <button type="button" onclick="talkAction(\'talk_reset\')">↺ 초기화</button>',
   };
   const pbtns = {
     idle: '<button type="button" class="go" onclick="practiceStart()" title="지금 보는 장부터 내 화면에서만 시간 측정 (팀 발표와 무관)">▶ 연습 시작 (이 장부터)</button>',
@@ -5317,6 +5334,31 @@ function renderTalkBanner() {
     : '<span style="opacity:.85">나는 개인 연습 중</span> <button type="button" onclick="setTalkMode(\'join\')" title="팀 발표 화면으로 이동하고 LIVE 고정">🎤 발표 참여</button>';
   const html = '<span class="tbn-dot"></span><span>' + info + '</span><span class="tbn-sp"></span>' + btn;
   if (el._html !== html) { el.innerHTML = html; el._html = html; }
+}
+
+// 개인 ↔ 발표 스위치 하나로: ON = 발표 준비 시작(또는 진행 중인 발표 참여), OFF = 준비 취소(준비한 사람) / 개인 연습으로
+function talkSwitchToggle() {
+  if (isGuestCastMode) return;
+  const ph = talkState.phase || 'idle';
+  const amPresenter = !!myName && myName === currentPresenter;
+  if (!talkIsJoin()) {
+    if (ph === 'ready' || ph === 'live') { setTalkMode('join'); return; }
+    talkPrepare();
+    return;
+  }
+  if (ph === 'live' && amPresenter) { showPptToast('진행자는 발표 중에 끌 수 없습니다 — ■ 발표 종료 후 끄세요.', true); return; }
+  if (ph === 'ready' && (talkState.prepared_by === myName || amPresenter)) {
+    if (!window.confirm('발표 준비를 취소할까요?\n전원의 슬라이드 0 대기·LIVE 고정이 풀리고 개인 연습으로 돌아갑니다.')) return;
+    talkAction('talk_reset').then(ok => { if (ok) setTalkMode('practice'); });
+    return;
+  }
+  setTalkMode('practice');
+}
+
+// 발표 준비: 누른 사람이 최초 진행자
+function talkPrepare() {
+  if (!myName) { showPptToast('먼저 [🎤 진행자 선택]에서 이름을 정해 주세요. 발표 준비를 켠 사람이 최초 진행자가 됩니다.', true); openPresenterModal(); return; }
+  talkAction('talk_prepare').then(ok => { if (ok) showPptToast('🎬 발표 준비 ON — 전원 슬라이드 0 대기 · LIVE 고정 · 진행자 ' + myName + '. 스위치를 끄면 준비 취소.'); });
 }
 
 // 개인 연습(기본) ↔ 팀 발표 참여
@@ -5384,6 +5426,7 @@ function renderTalkStandby() {
       '<div class="ts-parts">' + parts + '</div>') +
     '<div class="ts-sum">LIVE ON <b style="color:' + (liveCnt === ppl.length && ppl.length ? '#34d399' : '#f87171') + '">' + liveCnt + '/' + ppl.length + '</b> · 로딩 완료 ' + readyCnt + '/' + ppl.length + '</div>' +
     '<div class="ts-people">' + (people || '<span>접속자 확인 중…</span>') + '</div>' +
+    '<div class="ts-sum">진행자 <b style="color:#fca5a5">' + cfgEscPpt(currentPresenter || '-') + '</b> (발표 준비를 켠 사람)</div>' +
     '<button type="button" class="ts-go" onclick="talkStart()">▶ 발표 시작 — 누른 사람이 진행자, 전원 1번 슬라이드</button>' +
     '<div class="ts-note ts-sum" style="font-size:12px;">LIVE OFF 인 참여자는 준비 단계에서 자동으로 LIVE ON 으로 바뀝니다.</div>';
   if (el._html !== html) { el.innerHTML = html; el._html = html; }
@@ -5573,7 +5616,15 @@ function applyTalkState(t) {
   const ph = talkState.phase || 'idle';
   const changed = ph !== talkLastPhase;
   const first = talkLastPhase === '';
+  const prevPhase = talkLastPhase;
   talkLastPhase = ph;
+  if (changed && !first && ph === 'idle' && prevPhase && prevPhase !== 'idle' && talkMode === 'join' && !isGuestCastMode) {
+    setTimeout(() => {
+      if ((talkState.phase || 'idle') !== 'idle' || talkMode !== 'join') return;
+      setTalkMode('practice');
+      showPptToast(prevPhase === 'ready' ? '🎬 발표 준비가 취소되어 개인 연습으로 돌아왔습니다.' : '↺ 발표 기록이 초기화되어 개인 연습으로 돌아왔습니다.');
+    }, 0);
+  }
   if (first && talkIsJoin() && !isGuestCastMode && !isSyncOn && ph !== 'ready' && ph !== 'live') {
     isSyncOn = true; applySyncModeUi(); if (lastServerSlide) renderSlide(lastServerSlide);
   }
