@@ -2757,6 +2757,11 @@ class PptHandler(BaseHTTPRequestHandler):
                         ppt_state["last_updated"] = time.time()
                         save_state_locked()
                         notify_state_change_locked()
+                    elif act in ("set_script", "set_scripts_bulk", "reorder_part") and \
+                            (ppt_state.get("talk") or {}).get("phase") in ("ready", "live"):
+                        self.send_json({"status": "denied",
+                                        "message": "발표 준비·발표 중에는 스크립트·순서를 수정할 수 없습니다. 발표 종료 후 수정하세요."}, status=423)
+                        return
                     elif act == "set_script":
                         did = str(data.get("deck_id") or ppt_state.get("active_deck_id") or "default").strip()[:64]
                         try:

@@ -4953,6 +4953,7 @@ window.addEventListener('keydown', (e) => {
 // =====================================================================
 let talkState = { phase: 'idle', rev: -1, log: [], durs: {}, wpm: 110, started_at: 0, ended_at: 0 };
 let talkLastPhase = '';
+let talkForcedDlPhase = '';
 let talkLocalSlide = 0, talkLocalSince = Date.now();
 const TALK_EMPTY_SEC = 30, TALK_DIRECTION_SEC = 3, TALK_WEB_DEFAULT_SEC = 60;
 const talkDurSent = {};
@@ -5152,6 +5153,15 @@ function applyTalkState(t) {
   const first = talkLastPhase === '';
   talkLastPhase = ph;
   if ((ph === 'ready' || ph === 'live') && !isGuestCastMode) {
+    if (scriptEditActive) toggleScriptEditMode(false);
+    // 내 화면 슬라이드·영상이 덜 받아졌으면 단계마다 한 번 강제 다운로드
+    if (talkForcedDlPhase !== ph && activeDeckType === 'custom' && !isMyClientFullyLoaded()) {
+      talkForcedDlPhase = ph;
+      showPptToast('⬇ 발표 ' + (ph === 'ready' ? '준비' : '시작') + ' — 아직 받지 못한 슬라이드·영상을 강제로 내려받습니다.');
+      try { runUnifiedForceSync(false); } catch (e) {}
+    }
+    // 발표 중에는 항상 진행자 위치로 (사용자 조작 직후 1.5초는 제외)
+    if (ph === 'live' && lastServerSlide && currentSlide !== lastServerSlide && Date.now() > userActionLockUntil) renderSlide(lastServerSlide);
     if (!isSyncOn) {
       liveWaitActive = false;
       isSyncOn = true;
@@ -5162,9 +5172,10 @@ function applyTalkState(t) {
     }
   }
   if (changed && !first && !isGuestCastMode) {
-    if (ph === 'live') { showPptToast('▶ ' + (talkState.started_by || '진행자') + ' 님이 발표를 시작했습니다. 시간 측정 시작.'); if (currentSlide !== 1) renderSlide(1); }
+    if (ph === 'live') { showPptToast('▶ ' + (talkState.started_by || '진행자') + ' 님이 발표를 시작했습니다. 시간 측정 시작.'); if (currentSlide !== (lastServerSlide || 1)) renderSlide(lastServerSlide || 1); }
     if (ph === 'done') { showPptToast('🏁 발표 종료 — 실제 총 ' + talkFmt(talkActual().elapsed) + ' (📋 시간표에서 확인)'); }
   }
+  if (changed && typeof updateScriptEditAvailability === 'function') updateScriptEditAvailability();
   renderTalkStandby();
   renderTalkBar();
   const modal = document.getElementById('talk-modal');
@@ -5595,7 +5606,13 @@ function buildScriptParts() {
 function updateScriptEditAvailability() {
   const eb = document.getElementById('btn-script-edit');
   if (!eb) return;
-  if (isSyncOn) {
+  const talkLocked = (talkState.phase === 'ready' || talkState.phase === 'live');
+  eb.disabled = talkLocked;
+  if (talkLocked) {
+    eb.classList.remove('active');
+    eb.textContent = '🔒 발표 중 수정 불가';
+    eb.title = '발표 준비·발표 중에는 스크립트를 수정할 수 없습니다. 발표 종료 후 수정하세요.';
+  } else if (isSyncOn) {
     eb.classList.remove('active');
     eb.textContent = '🔒 LIVE OFF 시 편집';
     eb.title = '클릭하면 LIVE OFF(개별 모드)로 전환하고 각 파트별 스크립트를 수정할 수 있습니다';
@@ -5896,6 +5913,10 @@ function renderScriptPane(idx, keepScroll = false) {
 function toggleScriptEditMode(forceOpen) {
   if (isGuestCastMode) return;
   const wantOpen = (typeof forceOpen === 'boolean') ? forceOpen : !scriptEditActive;
+  if (wantOpen && (talkState.phase === 'ready' || talkState.phase === 'live')) {
+    showPptToast('🔒 발표 ' + (talkState.phase === 'ready' ? '준비' : '중') + '에는 스크립트를 수정할 수 없습니다.', true);
+    return;
+  }
   // LIVE ON 상태에서는 실수 편집 방지: 편집 시도 시 LIVE OFF(개별·편집 모드)로 전환 후 열기
   if (wantOpen && isSyncOn) {
     toggleSyncMode(false);
