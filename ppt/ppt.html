@@ -1577,8 +1577,13 @@
   .talk-bar .tb-switch.on .sw-track { background:#b91c1c; } .talk-bar .tb-switch.on.ready .sw-track { background:#b45309; }
   .talk-bar .tb-switch.on .sw-knob { left:20px; }
   .talk-bar .tb-switch.on .sw-off { color:#475569; } .talk-bar .tb-switch.on .sw-on { color:#fca5a5; } .talk-bar .tb-switch.on.ready .sw-on { color:#fcd34d; }
-  .talk-bar .tb-switch.locked { cursor:not-allowed; opacity:.9; }
-  .talk-bar .tb-switch .tb-phase { border:0; padding:0 0 0 4px; border-left:1px solid #334155; border-radius:0; }
+  .talk-bar .tb-switch .tb-phase { border:0; padding:0 0 0 6px; border-left:1px solid #334155; border-radius:0; display:inline-flex; align-items:center; gap:6px; }
+  .talk-bar .tb-steps { display:inline-flex; align-items:center; gap:3px; }
+  .talk-bar .tb-steps i { font-style:normal; font-size:11.5px; font-weight:700; color:#475569; padding:1px 7px; border-radius:999px; }
+  .talk-bar .tb-steps em { font-style:normal; color:#334155; font-size:11px; }
+  .talk-bar .tb-steps i.on { color:#fff; font-weight:900; } .talk-bar .tb-steps i.on.s0 { background:#1d4ed8; }
+  .talk-bar .tb-steps i.on.s1 { background:#b45309; } .talk-bar .tb-steps i.on.s2 { background:#b91c1c; }
+  .talk-bar .tb-who { font-size:11.5px; font-weight:800; color:#fca5a5; }
   .talk-bar .tb-phase.practice { color:#93c5fd; border-color:#3b82f6; }
   .talk-banner { display:none; align-items:center; gap:12px; padding:5px 14px; background:linear-gradient(90deg,#7f1d1d,#450a0a); border-bottom:1px solid #ef4444; color:#fee2e2; font-size:12.5px; font-weight:700; white-space:nowrap; overflow-x:auto; flex-shrink:0; }
   .talk-banner.show { display:flex; }
@@ -5169,8 +5174,9 @@ function talkNow() { return estServerNow(); }
 // 발표 기록(log)으로 슬라이드별 최초 진입(시작 기준 초)·체류 합계 계산
 function talkIsJoin() { return talkMode === 'join' || isGuestCastMode; }
 // 지금 화면이 따르는 진행 상태: 발표 모드 = 서버 공용 talk, 개인 연습 = 내 practice
+let talkForceTeam = false;
 function talkView() {
-  if (talkIsJoin()) return Object.assign({ practice: false, now: talkNow }, talkState);
+  if (talkIsJoin() || talkForceTeam) return Object.assign({ practice: false, now: talkNow }, talkState);
   return Object.assign({ practice: true, now: () => Date.now() / 1000, wpm: talkState.wpm, durs: talkState.durs }, practice);
 }
 function talkActual() {
@@ -5215,13 +5221,13 @@ function renderTalkBar() {
   if (sw) {
     const swOn = !t.practice;
     const amPresenter = !!myName && myName === currentPresenter;
-    const locked = swOn && t.phase === 'live' && amPresenter;
-    sw.className = 'tb-switch' + (swOn ? ' on' : '') + (swOn && t.phase === 'ready' ? ' ready' : '') + (locked ? ' locked' : '');
+    sw.className = 'tb-switch' + (swOn ? ' on' : '') + (swOn && t.phase === 'ready' ? ' ready' : '');
     sw.setAttribute('aria-checked', swOn ? 'true' : 'false');
     sw.title = !swOn
       ? (talkState.phase === 'ready' || talkState.phase === 'live' ? 'ON 으로 켜면 진행 중인 팀 발표에 참여 (LIVE 고정)' : 'ON 으로 켜면 발표 준비 시작 — 전원 슬라이드 0 대기, 내가 최초 진행자')
-      : (t.phase === 'ready' ? (talkState.prepared_by === myName || amPresenter ? 'OFF: 발표 준비 취소 (전원 대기 해제)' : 'OFF: 나만 빠져서 개인 연습')
-        : locked ? '진행자는 ■ 발표 종료 후 끌 수 있습니다' : 'OFF: 개인 연습으로');
+      : ((amPresenter || (t.phase === 'ready' && talkState.prepared_by === myName)) && (t.phase === 'ready' || t.phase === 'live')
+        ? 'OFF: 진행자 — 전체 OFF (' + (t.phase === 'ready' ? '준비 취소' : '발표 종료·기록 보존') + '), 전원 개인 연습'
+        : 'OFF: 나만 빠져서 개인 연습');
   }
   const live = t.phase === 'live';
   if (cur !== talkLocalSlide) { talkLocalSlide = cur; talkLocalSince = Date.now(); }
@@ -5230,10 +5236,14 @@ function renderTalkBar() {
   const el = live ? act.curSince : 0;
   const ph = document.getElementById('tb-phase');
   ph.className = 'tb-phase ' + (t.practice ? 'practice' : (t.phase || 'idle'));
-  ph.innerText = t.practice
-    ? ({ idle: '🧑 연습 대기', live: '🧑 연습 중', done: '🧑 연습 끝' }[t.phase] || '🧑 연습 대기')
-    : ({ idle: '🎤 발표 대기', ready: '🎬 발표 준비 중', live: '🔴 발표 중', done: '🏁 발표 종료' }[t.phase] || '🎤 발표 대기') +
-      ((t.phase === 'ready' || t.phase === 'live') && currentPresenter ? ' · 진행자 ' + currentPresenter : '');
+  {
+    const step = t.practice ? 0 : (t.phase === 'live' ? 2 : t.phase === 'ready' ? 1 : 0);
+    const first = t.practice ? ({ live: '🧑 연습 중', done: '🧑 연습 끝' }[t.phase] || '🧑 연습 대기') : '🧑 연습 대기';
+    const names = [first, '🎬 발표 준비', '🔴 발표 중'];
+    const html = '<span class="tb-steps">' + names.map((n, i) => '<i class="' + (i === step ? 'on s' + i : '') + '">' + n + '</i>').join('<em>›</em>') + '</span>' +
+      (step > 0 && currentPresenter ? '<span class="tb-who">진행자 ' + cfgEscPpt(currentPresenter) + '</span>' : '');
+    if (ph._html !== html) { ph.innerHTML = html; ph._html = html; }
+  }
   const it = scriptMap[String(cur)] || {};
   const cn = document.getElementById('cur-slide-num');
   if (cn) { const want = t.phase === 'ready' ? '0' : String(currentSlide); if (cn.innerText !== want) cn.innerText = want; }
@@ -5330,8 +5340,10 @@ function renderTalkBanner() {
     info = '🔴 팀 발표 진행 중 · 진행자 ' + cfgEscPpt(currentPresenter || '') + ' · ' + lastServerSlide + '장' + (sp ? ' (' + cfgEscPpt(sp) + ')' : '') + ' · 진행 ' + talkFmt(el2);
   }
   const btn = talkIsJoin()
-    ? '<span style="opacity:.85">발표 참여 중 (LIVE 고정)</span> <button type="button" onclick="setTalkMode(\'practice\')" title="팀 발표와 별개로 내 화면에서 연습">🧑 개인 연습으로</button>'
-    : '<span style="opacity:.85">나는 개인 연습 중</span> <button type="button" onclick="setTalkMode(\'join\')" title="팀 발표 화면으로 이동하고 LIVE 고정">🎤 발표 참여</button>';
+    ? ((myName && myName === currentPresenter)
+      ? '<span style="opacity:.85">내가 진행자</span> <button type="button" onclick="talkSwitchToggle()" title="진행자가 끄면 전체가 꺼지고 전원 개인 연습으로">⏻ 전체 OFF</button>'
+      : '<span style="opacity:.85">발표 참여 중 (LIVE 고정)</span> <button type="button" onclick="talkSwitchToggle()" title="나만 빠져서 내 화면에서 연습">🧑 나만 개인 연습</button>')
+    : '<span style="opacity:.85">나는 개인 연습 중</span> <button type="button" onclick="talkSwitchToggle()" title="팀 발표 화면으로 이동하고 LIVE 고정">🎤 발표 참여</button>';
   const html = '<span class="tbn-dot"></span><span>' + info + '</span><span class="tbn-sp"></span>' + btn;
   if (el._html !== html) { el.innerHTML = html; el._html = html; }
 }
@@ -5346,12 +5358,17 @@ function talkSwitchToggle() {
     talkPrepare();
     return;
   }
-  if (ph === 'live' && amPresenter) { showPptToast('진행자는 발표 중에 끌 수 없습니다 — ■ 발표 종료 후 끄세요.', true); return; }
-  if (ph === 'ready' && (talkState.prepared_by === myName || amPresenter)) {
-    if (!window.confirm('발표 준비를 취소할까요?\n전원의 슬라이드 0 대기·LIVE 고정이 풀리고 개인 연습으로 돌아갑니다.')) return;
-    talkAction('talk_reset').then(ok => { if (ok) setTalkMode('practice'); });
+  // 진행자가 끄면 전체 OFF (준비 → 취소, 발표 중 → 종료·기록 보존), 전원 개인 연습으로
+  if ((ph === 'ready' || ph === 'live') && (amPresenter || (ph === 'ready' && talkState.prepared_by === myName))) {
+    if (ph === 'ready') {
+      if (!window.confirm('진행자가 끄면 전체가 꺼집니다.\n발표 준비를 취소하고 전원 개인 연습으로 돌아갈까요?')) return;
+      talkAction('talk_reset').then(ok => { if (ok) setTalkMode('practice'); });
+    } else {
+      talkEnd();
+    }
     return;
   }
+  // 참여자가 끄면 나만 개인 연습
   setTalkMode('practice');
 }
 
@@ -5451,8 +5468,8 @@ function talkStart() {
   talkAction('talk_start');
 }
 function talkEnd() {
-  if (!window.confirm('발표를 종료하고 실제 소요 시간을 확정할까요?')) return;
-  talkAction('talk_end');
+  if (!window.confirm('진행자가 끄면 전체가 꺼집니다.\n발표를 종료하고 전원 개인 연습으로 돌아갈까요? (실제 소요 시간은 📋 시간표에 남습니다)')) return;
+  talkAction('talk_end').then(ok => { if (ok) setTalkMode('practice'); });
 }
 function setTalkWpm(v) { talkAction('talk_wpm', { wpm: Number(v) || 110 }); }
 function setTalkDur(no, v) { talkAction('talk_dur', { slide: no, sec: Number(v) || 0 }); }
@@ -5618,11 +5635,11 @@ function applyTalkState(t) {
   const first = talkLastPhase === '';
   const prevPhase = talkLastPhase;
   talkLastPhase = ph;
-  if (changed && !first && ph === 'idle' && prevPhase && prevPhase !== 'idle' && talkMode === 'join' && !isGuestCastMode) {
+  if (changed && !first && (ph === 'idle' || ph === 'done') && prevPhase && prevPhase !== ph && talkMode === 'join' && !isGuestCastMode) {
     setTimeout(() => {
-      if ((talkState.phase || 'idle') !== 'idle' || talkMode !== 'join') return;
+      if ((talkState.phase || 'idle') !== ph || talkMode !== 'join') return;
       setTalkMode('practice');
-      showPptToast(prevPhase === 'ready' ? '🎬 발표 준비가 취소되어 개인 연습으로 돌아왔습니다.' : '↺ 발표 기록이 초기화되어 개인 연습으로 돌아왔습니다.');
+      if (ph === 'idle') showPptToast(prevPhase === 'ready' ? '🎬 진행자가 발표 준비를 취소해 전원 개인 연습으로 돌아왔습니다.' : '↺ 발표 기록이 초기화되어 개인 연습으로 돌아왔습니다.');
     }, 0);
   }
   if (first && talkIsJoin() && !isGuestCastMode && !isSyncOn && ph !== 'ready' && ph !== 'live') {
@@ -5653,7 +5670,7 @@ function applyTalkState(t) {
   }
   if (changed && !first && !isGuestCastMode && talkIsJoin()) {
     if (ph === 'live') { showPptToast('▶ ' + (talkState.started_by || '진행자') + ' 님이 발표를 시작했습니다. 시간 측정 시작.'); if (currentSlide !== (lastServerSlide || 1)) renderSlide(lastServerSlide || 1); }
-    if (ph === 'done') { showPptToast('🏁 발표 종료 — 실제 총 ' + talkFmt(talkActual().elapsed) + ' (📋 시간표에서 확인)'); }
+    if (ph === 'done') { showPptToast('🏁 발표 종료 — 실제 총 ' + talkFmt(talkActual().elapsed) + ' · 전원 개인 연습으로 (📋 시간표에 팀 기록)'); }
   }
   if (changed && typeof updateScriptEditAvailability === 'function') updateScriptEditAvailability();
   renderTalkStandby();
@@ -5686,6 +5703,10 @@ function openTalkModal() {
 function closeTalkModal() { const m = document.getElementById('talk-modal'); if (m) m.style.display = 'none'; }
 
 function renderTalkTable() {
+  talkForceTeam = !talkIsJoin() && practice.phase === 'idle' && talkState.phase === 'done';
+  try { renderTalkTableInner(); } finally { talkForceTeam = false; }
+}
+function renderTalkTableInner() {
   const tb = document.getElementById('talk-table'); if (!tb) return;
   if (document.activeElement && tb.contains(document.activeElement)) return; // 입력 중에는 다시 그리지 않음
   const tv = talkView();
