@@ -5128,6 +5128,8 @@ function renderTalkBar() {
   ph.className = 'tb-phase ' + (t.phase || 'idle');
   ph.innerText = { idle: '⏱ 연습', ready: '🎬 발표 준비', live: '🔴 발표 중', done: '🏁 종료' }[t.phase] || '⏱ 연습';
   const it = scriptMap[String(cur)] || {};
+  const cn = document.getElementById('cur-slide-num');
+  if (cn) { const want = t.phase === 'ready' ? '0' : String(currentSlide); if (cn.innerText !== want) cn.innerText = want; }
   document.getElementById('tb-slide').innerText = (t.phase === 'ready' ? '슬라이드 0 (대기)' : cur + '장 · ' + (it.speaker || '-'));
   const ratio = tg.sec > 0 ? el / tg.sec : 0;
   const fill = document.getElementById('tb-fill');
@@ -5152,14 +5154,24 @@ function renderTalkBar() {
   let before = 0, after = 0;
   for (let i = 1; i < cur; i++) before += tt.per[i].sec;
   for (let i = cur + 1; i <= totalSlides; i++) after += tt.per[i].sec;
-  if (live || t.phase === 'done') {
-    totEl.innerText = '전체 ' + talkFmt(act.elapsed) + ' / 예상 ' + talkFmt(tt.total);
+  if (t.phase === 'ready') {
+    // 슬라이드 0: 시작 전 — 진행 0:00, 남은 예상 = 전체
+    totEl.innerText = '⏱ 진행 0:00 / 예상 ' + talkFmt(tt.total);
+    paceEl.className = 'tb-chip'; paceEl.innerText = '발표 시작을 누르면 측정';
+    etaEl.className = 'tb-chip ok'; etaEl.innerText = '⏳ 남은 예상 ' + talkFmt(tt.total);
+  } else if (live || t.phase === 'done') {
+    totEl.innerText = '⏱ 진행 ' + talkFmt(act.elapsed) + ' / 예상 ' + talkFmt(tt.total);
     const delta = act.elapsed - (before + Math.min(el, tg.sec));
     paceEl.className = 'tb-chip ' + (Math.abs(delta) <= 10 ? 'ok' : delta > 0 ? 'over' : 'fast');
     paceEl.innerText = Math.abs(delta) <= 10 ? '계획대로' : (delta > 0 ? '느림 +' + talkFmt(delta) : '빠름 −' + talkFmt(-delta));
-    const eta = t.phase === 'done' ? act.elapsed : act.elapsed + Math.max(0, tg.sec - el) + after;
-    etaEl.className = 'tb-chip';
-    etaEl.innerText = (t.phase === 'done' ? '실제 총 ' : '종료 예상 ') + talkFmt(eta);
+    const remain = Math.max(0, tg.sec - el) + after;  // 지금 슬라이드 남은 몫 + 뒤 슬라이드 적정 합
+    if (t.phase === 'done') {
+      etaEl.className = 'tb-chip'; etaEl.innerText = '🏁 실제 총 ' + talkFmt(act.elapsed);
+    } else {
+      const over = act.elapsed + remain - tt.total;
+      etaEl.className = 'tb-chip ' + (over > 10 ? 'over' : 'ok');
+      etaEl.innerText = '⏳ 남은 예상 ' + talkFmt(remain) + ' · 종료 ' + talkFmt(act.elapsed + remain);
+    }
   } else {
     totEl.innerText = '전체 예상 ' + talkFmt(tt.total);
     paceEl.className = 'tb-chip'; paceEl.innerText = '여기까지 ' + talkFmt(before);
