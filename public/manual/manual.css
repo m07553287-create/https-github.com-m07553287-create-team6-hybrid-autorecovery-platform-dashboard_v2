@@ -3,8 +3,8 @@
  * axes: light/mono/cool · posture: committed · contrast: pass · fold: pass · v2.0.0 */
 /* Hallmark · pre-emit critique: P5 H5 E5 S5 R4 V5 · weakest: R, removed decorative status chips so every 2px border frames a real screenshot or click step */
 /* Hallmark · waive 64 · Wayfind sets the whole manual in Chivo Mono as station signage · wayfinding routes, labels, and tables share the mono signage face */
-@import url("./tokens.css?v=20261203090042");
-@import url("./base.css?v=20261203090042");
+@import url("./tokens.css?v=20261203094444");
+@import url("./base.css?v=20261203094444");
 
 body {
   font-variant-numeric: tabular-nums;

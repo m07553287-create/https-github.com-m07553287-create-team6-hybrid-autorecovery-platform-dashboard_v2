@@ -11660,6 +11660,41 @@
       ]
     };
 
+    // 2차 시연: KT Cloud 예비 워커(ktk8s-w1)를 온프렘 k3s 에 붙여 파드를 넓힌다.
+    // 운영 민원 앱(ArgoCD 관리)과 분리된 kt-demo 네임스페이스만 바꾼다. 끝에 원래대로(1개) 줄인다.
+    DR_SCENARIOS.kt_demo = {
+      id: 'kt_demo',
+      timeline: true,
+      layout: 'h',
+      label: 'KT 워커 확장 시연',
+      kicker: 'Hybrid · KT Cloud Worker',
+      title: '2차 시연 — KT Cloud 워커를 붙여 파드를 넓히기',
+      total: 84,
+      slots: ['kt-edge', 'k8s-cp1'],
+      steps: [
+        { name: 'KT 워커 조인', at: 0, hot: ['ktw', 'edge', 'wg', 'cp1', 'join'] },
+        { name: '허용한 파드만', at: 22, hot: ['ktw', 'cp1'] },
+        { name: '확장 1 → 3', at: 32, hot: ['ktw', 'cp1', 'join'] },
+        { name: 'KT Edge → KT 파드', at: 54, hot: ['user', 'edge', 'ktw'] }
+      ],
+      events: [
+        { at: 0, cap: '노트북 한 대의 한계를 KT Cloud 워커로 넘습니다. 준비해 둔 예비 VM ktk8s-w1을 켜 두었습니다.' },
+        { at: 3, t: 'k8s-cp1', title: 'cp1 · 클러스터 노드 (site 라벨)', cmd: "sudo k3s kubectl get nodes -L site" },
+        { at: 10, cap: 'k8s-w2가 KT Cloud 노드(site=ktcloud)입니다. 온프렘 마스터 cp1에 WireGuard 10.200.0.5로 붙어 있습니다.' },
+        { at: 14, t: 'kt-edge', title: 'KT Edge · KT 워커 터널', cmd: "wg show wg0 | grep -A3 '10.200.0.5/32' | sed 's/^ *//'; ping -c 3 -i 0.4 -W 2 10.200.0.5 | tail -1" },
+        { at: 22, cap: 'KT 워커에는 taint를 걸어 두었습니다. 운영 민원 앱은 넘어오지 않고, 허용한 파드만 올라갑니다.' },
+        { at: 24, t: 'k8s-cp1', title: 'cp1 · KT 노드 taint', cmd: "sudo k3s kubectl describe node k8s-w2 | grep -E '^Taints|^ +site='" },
+        { at: 32, cap: '이제 KT 워커로 파드를 1개에서 3개로 늘립니다.' },
+        { at: 34, t: 'k8s-cp1', title: 'cp1 · KT 워커로 확장 (1 → 3)', cmd: "sudo k3s kubectl -n kt-demo scale deploy kt-hello --replicas=3 && sudo k3s kubectl -n kt-demo rollout status deploy kt-hello --timeout=40s" },
+        { at: 46, t: 'k8s-cp1', title: 'cp1 · 파드 배치 결과', cmd: "sudo k3s kubectl -n kt-demo get pods -o wide --no-headers | awk '{print $1, $3, $6, $7}'" },
+        { at: 54, cap: '사용자 관문인 KT Edge가 KT 워커의 파드를 직접 부릅니다. 온프렘을 거치지 않습니다.' },
+        { at: 56, t: 'kt-edge', title: 'KT Edge → KT 워커 NodePort 30090', cmd: "for i in 1 2 3 4; do curl -s -m3 http://10.200.0.5:30090/ | grep '^Hostname'; done; curl -s -m3 -o /dev/null -w 'HTTP %{http_code} (%{time_total}s)\\n' http://10.200.0.5:30090/" },
+        { at: 66, cap: '요청마다 KT 파드가 나눠 응답했습니다. 필요할 때 켜서 붙이고, 끝나면 줄입니다.' },
+        { at: 70, t: 'k8s-cp1', title: '시연 후 원래대로 (3 → 1)', cmd: "sudo k3s kubectl -n kt-demo scale deploy kt-hello --replicas=1" },
+        { at: 76, cap: '민원 원본 DB는 온프렘 DB망에 그대로 두고, 바깥으로는 상태 없는 웹만 넓힙니다. 다음은 KT API로 이 과정을 자동화하는 것입니다.' }
+      ]
+    };
+
     const OS = { running: false, t0: 0, timers: [], tick: null, poll: null, step: -1, caption: true, status: null,
       voice: localStorage.getItem('fig.osdemo.voice') !== 'off', clips: [], cur: null };
 
@@ -11667,7 +11702,7 @@
     function osVoiceLoad() {
       if (OS.clips.length) return;
       OS.clips = (osSc().voice || []).map((at, i) => {
-        const a = new Audio('/term/voice/os_demo/n' + String(i + 1).padStart(2, '0') + '.m4a');
+        const a = new Audio('/term/voice/' + osSc().id + '/n' + String(i + 1).padStart(2, '0') + '.m4a');
         a.preload = 'auto';
         return a;
       });
@@ -11687,8 +11722,9 @@
       const b = document.getElementById('os-voice-btn'); if (b) b.textContent = OS.voice ? '🔊 음성 끄기' : '🔈 음성 켜기';
     }
 
-    function osSc() { return DR_SCENARIOS.os_demo; }
-    function osIsMode() { return CS.scenarioMode === 'os_demo'; }
+    // 타임라인 시연(os_demo · kt_demo)은 같은 엔진을 쓴다. 주소의 ?scenario= 로 고른다.
+    function osSc() { const s = DR_SCENARIOS[CS.scenarioMode]; return (s && s.timeline) ? s : DR_SCENARIOS.os_demo; }
+    function osIsMode() { const s = DR_SCENARIOS[CS.scenarioMode]; return !!(s && s.timeline); }
     function osFmt(s) { s = Math.max(0, Math.floor(s)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); }
 
     function osOpenDemo() {
@@ -11706,7 +11742,7 @@
       }).join('');
       return '<div id="cs-scenario-bar" class="os-bar">' +
         '<div class="os-bar-row">' +
-          '<div class="os-title"><span class="os-kicker">On-Premise OpenStack</span><b>' + cfgEsc(sc.title) + '</b></div>' +
+          '<div class="os-title"><span class="os-kicker">' + cfgEsc(sc.kicker || 'On-Premise OpenStack') + '</span><b>' + cfgEsc(sc.title) + '</b></div>' +
           '<div class="os-ctrl">' +
             '<button type="button" class="os-btn os-btn-go" onclick="osStart()"' + (OS.running ? ' disabled' : '') + '>' + (OS.running ? '진행 중' : '▶ 시연 시작') + '</button>' +
             '<button type="button" class="os-btn" onclick="osReset()">처음부터</button>' +
@@ -11796,6 +11832,10 @@
         box('db', 580, 166, 150, 42, 'db-01', '', 'db-01') + '<text x="742" y="192" class="t3' + h('db') + '">외부 IP 0 · 복제·백업</text>' +
         '<g class="os-n' + h('sg') + ' shield"><rect x="900" y="166" width="58" height="42" rx="8"/><text x="912" y="192" class="t1">sg-db</text></g>' +
         box('wiki', 580, 266, 150, 42, 'wiki-01', '') +
+        (osSc().id === 'kt_demo' ?
+          line('join', 'M200 262 C 420 262, 450 100, 580 96', 'dash') + '<text x="214" y="254" class="t3' + h('join') + '">k3s 조인 :6443</text>' +
+          line('ktw', 'M108 206 L108 234') +
+          box('ktw', 16, 234, 184, 56, 'KT 워커 ktk8s-w1', 'k3s 노드 k8s-w2 · 10.200.0.5') : '') +
         host + pkt +
       '</svg>';
     }
@@ -11838,7 +11878,7 @@
         // 게스트 링크: 명령 문자열 대신 "n번째 시나리오 명령"만 보낸다. 서버가 자기 사본의 명령을 실행한다.
         const n = osSc().events.filter(e => e.cmd).findIndex(e => e.t === target && e.cmd === cmd);
         if (n < 0) return false;
-        f.t.ws.send(JSON.stringify({ t: 's', sc: 'os_demo', n: n }));
+        f.t.ws.send(JSON.stringify({ t: 's', sc: osSc().id, n: n }));
       } else {
         const head = title ? "printf '\\n\\033[1;36m▶ " + title.replace(/'/g, '') + "\\033[0m\\n'; " : '';
         f.t.ws.send(JSON.stringify({ t: 'i', d: head + cmd + '\r' }));
