@@ -962,7 +962,7 @@ def load_state():
                 "active_deck_id", "active_deck_name", "active_deck_type",
                 "deck_version", "aspect_ratio",
                 "slides", "media", "current_slide", "total_slides", "presenter",
-                "presenter_lock", "updated_by", "web_embeds", "web_volume", "scripts", "scripts_rev", "last_updated",
+                "presenter_lock", "updated_by", "web_embeds", "web_volume", "yt_volume", "yt_rate", "scripts", "scripts_rev", "last_updated",
             ):
                 if k in saved:
                     st[k] = saved[k]
@@ -997,7 +997,7 @@ def save_state_locked():
                 "active_deck_id", "active_deck_name", "active_deck_type",
                 "deck_version", "aspect_ratio",
                 "slides", "media", "current_slide", "total_slides", "presenter",
-                "presenter_lock", "updated_by", "last_updated", "web_embeds", "web_volume", "scripts", "scripts_rev",
+                "presenter_lock", "updated_by", "last_updated", "web_embeds", "web_volume", "yt_volume", "yt_rate", "scripts", "scripts_rev",
             )
         }
         tmp = STATE_FILE + ".tmp"
@@ -1376,7 +1376,7 @@ REPLICA_MAX_DECK_BYTES = 1024 * 1024 * 1024
 REPLICA_STATE_KEYS = (
     "active_deck_id", "active_deck_name", "active_deck_type", "deck_version", "aspect_ratio",
     "slides", "media", "current_slide", "total_slides", "presenter",
-    "presenter_lock", "updated_by", "last_updated", "web_embeds", "web_volume", "scripts", "scripts_rev",
+    "presenter_lock", "updated_by", "last_updated", "web_embeds", "web_volume", "yt_volume", "yt_rate", "scripts", "scripts_rev",
 )
 DECK_ID_RE = re.compile(r"deck_[A-Za-z0-9_-]{6,60}")
 
@@ -2506,13 +2506,6 @@ class PptHandler(BaseHTTPRequestHandler):
                         ppt_state["last_updated"] = time.time()
                         notify_state_change_locked()
                     elif act == "yt_ctrl":
-                        if ppt_state.get("presenter_lock") and actor and actor != ppt_state.get("presenter"):
-                            self.send_json({
-                                "status": "denied",
-                                "message": f"YouTube 음량/배속 동기화는 현재 진행자('{ppt_state.get('presenter')}')만 변경할 수 있습니다.",
-                                "presenter": ppt_state.get("presenter"),
-                            }, status=403)
-                            return
                         if "volume" in data and data.get("volume") is not None:
                             try:
                                 ppt_state["yt_volume"] = max(0, min(100, int(float(data.get("volume")))))
@@ -2526,6 +2519,7 @@ class PptHandler(BaseHTTPRequestHandler):
                             except (TypeError, ValueError):
                                 pass
                         ppt_state["last_updated"] = time.time()
+                        save_state_locked()
                         notify_state_change_locked()
                         self.send_json({
                             "status": "ok",

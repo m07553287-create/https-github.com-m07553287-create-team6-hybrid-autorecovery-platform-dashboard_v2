@@ -2051,13 +2051,10 @@ function unlockAllAudio() {
     const pill = document.getElementById('unmute-pill-' + k);
     if (pill) pill.style.display = 'none';
     if (entry && entry.ready && entry.player) {
-      try { entry.player.unMute(); entry.player.setVolume(100); } catch (e) {}
+      applyYtAudioLevel(entry.player, null);
     } else if (entry && entry.fallbackUsed) {
       const fb = document.getElementById('ppt-yt-fb-' + k);
-      if (fb && fb.contentWindow) {
-        fb.contentWindow.postMessage(JSON.stringify({ event: 'command', func: 'unMute', args: [] }), '*');
-        fb.contentWindow.postMessage(JSON.stringify({ event: 'command', func: 'setVolume', args: [100] }), '*');
-      }
+      applyYtAudioLevel(null, fb);
     }
   });
 }
@@ -2932,7 +2929,8 @@ async function presenterSyncStartYouTube(entry, mediaId, startTimeSec) {
   const hasOtherClients = Boolean(lastReadinessSummary && lastReadinessSummary.total_clients > 1);
   if (hasOtherClients && paceMode === 'slowest') {
     entry.remoteApplyUntil = Date.now() + 3000;
-    try { entry.player.pauseVideo(); entry.player.unMute(); entry.player.setVolume(100); } catch (e) {}
+    try { entry.player.pauseVideo(); } catch (e) {}
+    applyYtAudioLevel(entry.player, null);
     setSyncLiveBadge(mediaId, '⏳ 전원 YouTube 준비 대기 중...', true);
     try {
       const t0 = performance.now();
@@ -2959,9 +2957,10 @@ async function presenterSyncStartYouTube(entry, mediaId, startTimeSec) {
     } catch (e) {}
     return;
   }
-  try { entry.player.unMute(); entry.player.setVolume(100); } catch (e) {}
+  applyYtAudioLevel(entry.player, null);
   if (startTimeSec === 0) { try { entry.player.seekTo(0, true); } catch (e) {} }
   entry.player.playVideo();
+  scheduleDisableYtCaptions(entry);
   broadcastMediaSync(mediaId, true, startTimeSec);
   startPresenterHeartbeat(mediaId, 'youtube');
 }
@@ -3119,21 +3118,18 @@ function unmuteVideoOverlay(mediaId, kind = 'video') {
   userHasInteracted = true;
   const pill = document.getElementById('unmute-pill-' + mediaId);
   if (kind === 'youtube') {
+    if (ytSyncVolume <= 0) ytSyncVolume = ytLastUnmutedVol > 0 ? ytLastUnmutedVol : 100;
     const entry = ytPlayers[mediaId];
     if (entry && entry.ready && entry.player) {
       try {
-        entry.player.unMute();
-        entry.player.setVolume(100);
+        applyYtAudioLevel(entry.player, null);
         if (entry.player.getPlayerState() !== window.YT.PlayerState.PLAYING) {
           entry.player.playVideo();
         }
       } catch (e) {}
     } else {
       const fb = document.getElementById('ppt-yt-fb-' + mediaId);
-      if (fb && fb.contentWindow) {
-        fb.contentWindow.postMessage(JSON.stringify({ event: 'command', func: 'unMute', args: [] }), '*');
-        fb.contentWindow.postMessage(JSON.stringify({ event: 'command', func: 'setVolume', args: [100] }), '*');
-      }
+      applyYtAudioLevel(null, fb);
     }
   } else {
     const vid = document.getElementById('ppt-vid-' + mediaId);
@@ -3159,8 +3155,8 @@ function forceYouTubeAutoplayIframe(entry, targetSec, tryUnmuted = false) {
   entry.fallbackUsed = true;
   const startSec = Math.max(0, Math.floor(targetSec || 0));
   const ctrl = isGuestCastMode ? 0 : 1;
-  const muteVal = tryUnmuted ? 0 : 1;
-  const src = `https://www.youtube.com/embed/${encodeURIComponent(m.youtube_id)}?autoplay=1&mute=${muteVal}&start=${startSec}&rel=0&modestbranding=1&playsinline=1&enablejsapi=1&cc_load_policy=0&iv_load_policy=3&controls=${ctrl}&origin=${encodeURIComponent(location.origin)}`;
+  const muteVal = (tryUnmuted && ytSyncVolume > 0) ? 0 : 1;
+  const src = `https://www.youtube-nocookie.com/embed/${encodeURIComponent(m.youtube_id)}?autoplay=1&mute=${muteVal}&start=${startSec}&rel=0&modestbranding=1&playsinline=1&enablejsapi=1&cc_load_policy=0&iv_load_policy=3&controls=${ctrl}&origin=${encodeURIComponent(location.origin)}`;
   wrap.innerHTML = `<iframe id="ppt-yt-fb-${m.id}" src="${src}" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowfullscreen style="width:100%; height:100%; border:0; display:block;"></iframe>`;
   const pill = document.getElementById('unmute-pill-' + m.id);
   if (pill && !tryUnmuted) pill.style.display = 'inline-block';
@@ -3182,9 +3178,8 @@ function applyYouTubeRemoteState(mediaId, ms, serverNow) {
     if (fb && fb.contentWindow && seq !== entry.lastSeq) {
       if (ms.playing) {
         fb.contentWindow.postMessage(JSON.stringify({ event: 'command', func: 'playVideo', args: [] }), '*');
-        if (audioUnlocked) {
-          fb.contentWindow.postMessage(JSON.stringify({ event: 'command', func: 'unMute', args: [] }), '*');
-          fb.contentWindow.postMessage(JSON.stringify({ event: 'command', func: 'setVolume', args: [100] }), '*');
+        if (audioUnlocked || ytSyncVolume <= 0) {
+          applyYtAudioLevel(null, fb);
         }
       } else {
         fb.contentWindow.postMessage(JSON.stringify({ event: 'command', func: 'pauseVideo', args: [] }), '*');
@@ -3208,12 +3203,12 @@ function applyYouTubeRemoteState(mediaId, ms, serverNow) {
     if (!isPlayingOrBuf && !entry.playInFlight) {
       entry.playInFlight = true;
       entry.remoteApplyUntil = Date.now() + 2000;
-      // 1순위: 무조건 소리 켜고(unMute + vol 100) 즉시 유음 재생 시도!
+      // 현재 설정 음량(0=음소거 유지 / >0=해당 음량으로 유음 재생)을 존중해 재생 시도
       try {
-        entry.player.unMute();
-        entry.player.setVolume(100);
+        applyYtAudioLevel(entry.player, null);
         if (targetTime > 0.8) entry.player.seekTo(targetTime, true);
         entry.player.playVideo();
+        scheduleDisableYtCaptions(entry);
       } catch (e) {}
       // 900ms 뒤 브라우저 정책으로 유음 재생이 차단되었을 때만 음소거 자동재생 폴백 + 소리켜기 버튼 표시
       setTimeout(() => {
@@ -3309,8 +3304,7 @@ function applyRemoteMediaState(ms, serverNow) {
       if (ytEntry.ready && ytEntry.player) {
         ytEntry.remoteApplyUntil = Date.now() + 2600;
         try {
-          ytEntry.player.unMute();
-          ytEntry.player.setVolume(100);
+          applyYtAudioLevel(ytEntry.player, null);
           if (ms.time > 0.5) ytEntry.player.seekTo(Number(ms.time || 0), true);
           ytEntry.player.pauseVideo();
         } catch (e) {}
@@ -3459,12 +3453,13 @@ function mountYouTubePlayer(m) {
     const hostEl = document.getElementById('ppt-yt-host-' + m.id);
     if (!hostEl || !ytPlayers[m.id] || entry.fallbackUsed) return;
     entry.player = new window.YT.Player(hostEl.id, {
+      host: 'https://www.youtube-nocookie.com',
       width: '100%',
       height: '100%',
       videoId: m.youtube_id,
       playerVars: {
         autoplay: 0,
-        mute: 0,
+        mute: ytSyncVolume <= 0 ? 1 : 0,
         rel: 0,
         modestbranding: 1,
         playsinline: 1,
@@ -3477,11 +3472,7 @@ function mountYouTubePlayer(m) {
       events: {
         onReady: () => {
           entry.ready = true;
-          const disableYtCc = () => {
-            try { entry.player.unloadModule('captions'); } catch (e) {}
-            try { entry.player.unloadModule('cc'); } catch (e) {}
-          };
-          disableYtCc();
+          forceDisableYtCaptions(entry.player);
           // 진행자 측 500ms 상태 감시 워처: YouTube 플레이어 onStateChange 누락/탐색(seek)도 100% 포착
           entry.watchTimer = setInterval(() => {
             if (!entry.ready || !entry.player || entry.fallbackUsed) return;
@@ -3511,28 +3502,24 @@ function mountYouTubePlayer(m) {
             entry.pendingState = null;
             applyYouTubeRemoteState(m.id, ps.ms, ps.serverNow);
           }
+          applyYtAudioLevel(entry.player, null);
           try {
-            if (typeof ytSyncVolume === 'number') entry.player.setVolume(ytSyncVolume);
             if (typeof ytSyncRate === 'number' && ytSyncRate > 0) entry.player.setPlaybackRate(ytSyncRate);
           } catch (e) {}
           updateYtControllerUi();
         },
         onApiChange: () => {
-          if (!entry._ccDisabledOnce && entry.player) {
-            entry._ccDisabledOnce = true;
-            try { entry.player.unloadModule('captions'); } catch (e) {}
-            try { entry.player.unloadModule('cc'); } catch (e) {}
-          }
+          if (entry.player) forceDisableYtCaptions(entry.player);
         },
         onError: (ev) => {
           entry.lastError = Number(ev && ev.data) || -1;
           setSyncLiveBadge(m.id, ytErrorText(entry.lastError), true);
         },
         onStateChange: (ev) => {
-          if (ev.data === window.YT.PlayerState.PLAYING && !entry._ccDisabledPlay && entry.player) {
-            entry._ccDisabledPlay = true;
-            try { entry.player.unloadModule('captions'); } catch (e) {}
-            try { entry.player.unloadModule('cc'); } catch (e) {}
+          if (ev.data === window.YT.PlayerState.PLAYING && entry.player) {
+            scheduleDisableYtCaptions(entry);
+            // 음소거 상태(ytSyncVolume === 0)라면 재생 시작 직후에도 음소거 유지
+            if (ytSyncVolume <= 0) applyYtAudioLevel(entry.player, null);
           }
           if (Date.now() < entry.remoteApplyUntil) return;
           const st = ev.data;
@@ -5652,6 +5639,55 @@ let ytCtrlVolDragging = false;
 let ytCtrlCollapsed = false;
 let ytLastUnmutedVol = 100;
 let ytCtrlSendTimer = null;
+let ytVolHoldUntil = 0;
+let lastAppliedRemoteYtVol = null;
+let lastAppliedRemoteYtRate = null;
+
+function forceDisableYtCaptions(player) {
+  if (!player) return;
+  try { player.setOption('captions', 'track', {}); } catch (e) {}
+  try { player.setOption('cc', 'track', {}); } catch (e) {}
+  try { player.unloadModule('captions'); } catch (e) {}
+  try { player.unloadModule('cc'); } catch (e) {}
+}
+
+function scheduleDisableYtCaptions(entry) {
+  if (!entry || !entry.player) return;
+  forceDisableYtCaptions(entry.player);
+  [300, 1000, 2200].forEach(ms => {
+    setTimeout(() => {
+      if (entry && entry.player && !entry.fallbackUsed) {
+        forceDisableYtCaptions(entry.player);
+      }
+    }, ms);
+  });
+}
+
+function applyYtAudioLevel(player, fbIframe) {
+  const v = Math.max(0, Math.min(100, Math.round(Number(ytSyncVolume) || 0)));
+  if (player) {
+    try {
+      if (v <= 0) {
+        player.setVolume(0);
+        player.mute();
+      } else {
+        player.unMute();
+        player.setVolume(v);
+      }
+    } catch (e) {}
+  }
+  if (fbIframe && fbIframe.contentWindow) {
+    try {
+      if (v <= 0) {
+        fbIframe.contentWindow.postMessage(JSON.stringify({ event: 'command', func: 'setVolume', args: [0] }), '*');
+        fbIframe.contentWindow.postMessage(JSON.stringify({ event: 'command', func: 'mute', args: [] }), '*');
+      } else {
+        fbIframe.contentWindow.postMessage(JSON.stringify({ event: 'command', func: 'unMute', args: [] }), '*');
+        fbIframe.contentWindow.postMessage(JSON.stringify({ event: 'command', func: 'setVolume', args: [v] }), '*');
+      }
+    } catch (e) {}
+  }
+}
 
 function formatMmSs(sec) {
   const s = Math.max(0, Math.floor(Number(sec) || 0));
@@ -5682,16 +5718,19 @@ function ytCtrlCanBroadcast() {
   return null; // 권한 거부 표시
 }
 
-function ytCtrlPushSetting(patch) {
-  if (!isSyncOn || isGuestCastMode || !canControlNow()) return;
+function ytCtrlPushSetting(patch, immediate = false) {
+  if (isGuestCastMode) return;
+  if (!isSyncOn) return;
   clearTimeout(ytCtrlSendTimer);
-  ytCtrlSendTimer = setTimeout(() => {
+  const send = () => {
     fetch('/api/ppt/action', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(Object.assign({ action: 'yt_ctrl', actor: myName || currentPresenter || '발표자' }, patch))
     }).catch(() => {});
-  }, 120);
+  };
+  if (immediate) send();
+  else ytCtrlSendTimer = setTimeout(send, 100);
 }
 
 function applyRemoteYtSettings(d) {
@@ -5700,23 +5739,33 @@ function applyRemoteYtSettings(d) {
   const hasRate = (typeof d.yt_rate === 'number' && !Number.isNaN(d.yt_rate) && d.yt_rate > 0);
   if (!hasVol && !hasRate) return;
   if (!isSyncOn && !isGuestCastMode) return;
-  if (hasVol) ytSyncVolume = Math.max(0, Math.min(100, Math.round(d.yt_volume)));
-  if (hasRate) ytSyncRate = d.yt_rate;
-  const ctx = getCurrentYouTubeContext();
-  if (ctx && ctx.entry && ctx.entry.ready && ctx.entry.player) {
-    try {
-      if (hasVol && !ytCtrlVolDragging) {
-        if (ytSyncVolume <= 0) ctx.entry.player.mute();
-        else {
-          if (audioUnlocked || isGuestCastMode) ctx.entry.player.unMute();
-          ctx.entry.player.setVolume(ytSyncVolume);
-        }
+  const srvVol = hasVol ? Math.max(0, Math.min(100, Math.round(d.yt_volume))) : null;
+  const srvRate = hasRate ? d.yt_rate : null;
+  const volChanged = (srvVol !== null && srvVol !== lastAppliedRemoteYtVol);
+  const rateChanged = (srvRate !== null && srvRate !== lastAppliedRemoteYtRate);
+  if (volChanged && Date.now() > ytVolHoldUntil && !ytCtrlVolDragging) {
+    lastAppliedRemoteYtVol = srvVol;
+    ytSyncVolume = srvVol;
+    if (srvVol > 0) ytLastUnmutedVol = srvVol;
+    const ctx = getCurrentYouTubeContext();
+    if (ctx && ctx.entry) {
+      if (ctx.entry.ready && ctx.entry.player) {
+        applyYtAudioLevel(ctx.entry.player, null);
+      } else if (ctx.entry.fallbackUsed) {
+        applyYtAudioLevel(null, document.getElementById('ppt-yt-fb-' + ctx.m.id));
       }
-      if (hasRate) {
+    }
+  }
+  if (rateChanged) {
+    lastAppliedRemoteYtRate = srvRate;
+    ytSyncRate = srvRate;
+    const ctx = getCurrentYouTubeContext();
+    if (ctx && ctx.entry && ctx.entry.ready && ctx.entry.player) {
+      try {
         const curR = Number(ctx.entry.player.getPlaybackRate?.() || 1);
         if (Math.abs(curR - ytSyncRate) > 0.01) ctx.entry.player.setPlaybackRate(ytSyncRate);
-      }
-    } catch (e) {}
+      } catch (e) {}
+    }
   }
 }
 
@@ -5740,8 +5789,9 @@ function ytCtrlTogglePlay() {
       ctx.entry.remoteApplyUntil = Date.now() + 800;
       if (isPlaying) ctx.entry.player.pauseVideo();
       else {
-        if (ytSyncVolume > 0) { ctx.entry.player.unMute(); ctx.entry.player.setVolume(ytSyncVolume); }
+        applyYtAudioLevel(ctx.entry.player, null);
         ctx.entry.player.playVideo();
+        scheduleDisableYtCaptions(ctx.entry);
       }
     } catch (e) {}
   }
@@ -5761,8 +5811,9 @@ function ytCtrlRestart() {
     try {
       ctx.entry.remoteApplyUntil = Date.now() + 800;
       ctx.entry.player.seekTo(0, true);
-      if (ytSyncVolume > 0) { ctx.entry.player.unMute(); ctx.entry.player.setVolume(ytSyncVolume); }
+      applyYtAudioLevel(ctx.entry.player, null);
       ctx.entry.player.playVideo();
+      scheduleDisableYtCaptions(ctx.entry);
     } catch (e) {}
   }
   updateYtControllerUi();
@@ -5795,42 +5846,50 @@ function ytCtrlSeekDelta(deltaSec) {
   ytCtrlSeekTo(cur + deltaSec);
 }
 
-function ytCtrlSetVolume(val, broadcast = true) {
+function ytCtrlSetVolume(val, broadcast = true, immediate = false) {
   const v = Math.max(0, Math.min(100, Math.round(Number(val) || 0)));
   ytSyncVolume = v;
+  ytVolHoldUntil = Date.now() + 1500;
+  lastAppliedRemoteYtVol = v;
   if (v > 0) ytLastUnmutedVol = v;
   const ctx = getCurrentYouTubeContext();
-  if (ctx && ctx.entry && ctx.entry.ready && ctx.entry.player) {
-    try {
-      if (v <= 0) ctx.entry.player.mute();
-      else {
-        ctx.entry.player.unMute();
-        ctx.entry.player.setVolume(v);
-      }
-    } catch (e) {}
+  if (ctx && ctx.entry) {
+    if (ctx.entry.ready && ctx.entry.player) {
+      applyYtAudioLevel(ctx.entry.player, null);
+    } else if (ctx.entry.fallbackUsed) {
+      applyYtAudioLevel(null, document.getElementById('ppt-yt-fb-' + ctx.m.id));
+    }
   }
   const volLbl = document.getElementById('ytc-vol-val');
   if (volLbl) volLbl.textContent = v + '%';
   const muteBtn = document.getElementById('ytc-mute-btn');
   if (muteBtn) muteBtn.textContent = v <= 0 ? '🔇' : (v < 45 ? '🔉' : '🔊');
-  if (broadcast) ytCtrlPushSetting({ volume: v });
+  if (broadcast) ytCtrlPushSetting({ volume: v }, immediate);
 }
 
 function ytCtrlToggleMute() {
-  const nextVol = (ytSyncVolume > 0) ? 0 : (ytLastUnmutedVol > 0 ? ytLastUnmutedVol : 100);
+  const ctx = getCurrentYouTubeContext();
+  let curMuted = (ytSyncVolume <= 0);
+  if (ctx && ctx.entry && ctx.entry.ready && ctx.entry.player) {
+    try {
+      if (ctx.entry.player.isMuted && ctx.entry.player.isMuted()) curMuted = true;
+    } catch (e) {}
+  }
+  const nextVol = curMuted ? (ytLastUnmutedVol > 0 ? ytLastUnmutedVol : 100) : 0;
   const sl = document.getElementById('ytc-vol');
   if (sl) sl.value = String(nextVol);
-  ytCtrlSetVolume(nextVol, true);
+  ytCtrlSetVolume(nextVol, true, true);
 }
 
 function ytCtrlSetRate(rateVal) {
   const r = Number(rateVal) || 1.0;
   ytSyncRate = r;
+  lastAppliedRemoteYtRate = r;
   const ctx = getCurrentYouTubeContext();
   if (ctx && ctx.entry && ctx.entry.ready && ctx.entry.player) {
     try { ctx.entry.player.setPlaybackRate(r); } catch (e) {}
   }
-  ytCtrlPushSetting({ rate: r });
+  ytCtrlPushSetting({ rate: r }, true);
 }
 
 function ytCtrlFullscreen() {
