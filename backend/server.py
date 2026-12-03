@@ -3431,6 +3431,23 @@ LANDING_HTML = """<!DOCTYPE html>
   margin-right: 3px;
   flex-shrink: 0;
 }
+
+/* ===== 서비스 이중화 (1차 KT / 2차 s1) ===== */
+.dash-fo { grid-column: 1 / -1; border: 1px solid var(--border, #334155); border-radius: 10px; padding: 10px 14px; background: rgba(15, 23, 42, .35); }
+.dash-fo header { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; margin-bottom: 6px; font-size: 13px; }
+.dash-fo header span { color: var(--text-sub, #94a3b8); font-size: 11px; }
+.dash-fo-row { display: grid; grid-template-columns: 190px 1fr 18px 1fr; align-items: center; gap: 8px; padding: 6px 0; border-top: 1px dashed rgba(148, 163, 184, .2); }
+.dash-fo-name { display: flex; flex-direction: column; gap: 3px; font-size: 12.5px; }
+.dash-fo-badge { width: fit-content; font-size: 10px; font-weight: 700; padding: 1px 6px; border-radius: 4px; border: 1px solid; }
+.dash-fo-badge.ok { color: #86efac; border-color: #14532d; background: rgba(34, 197, 94, .1); }
+.dash-fo-badge.warn { color: #fbbf24; border-color: #78350f; background: rgba(245, 158, 11, .1); }
+.dash-fo-badge.down { color: #fca5a5; border-color: #7f1d1d; background: rgba(239, 68, 68, .1); }
+.dash-fo-side { display: flex; align-items: center; gap: 8px; font-size: 12px; padding: 6px 8px; border-radius: 6px; border: 1px solid rgba(148, 163, 184, .2); opacity: .75; }
+.dash-fo-side.on { opacity: 1; border-color: #22c55e; background: rgba(34, 197, 94, .08); }
+.dash-fo-side.bad { border-color: #7f1d1d; }
+.dash-fo-tag { font-size: 10px; font-weight: 700; color: var(--text-sub, #94a3b8); }
+.dash-fo-st { margin-left: auto; font-size: 11px; color: var(--text-sub, #94a3b8); }
+.dash-fo-arrow { color: var(--text-sub, #94a3b8); text-align: center; }
     /* CFGCSS:END */
   </style>
 </head>
@@ -12660,6 +12677,21 @@ function dashSort(list) {
   return list;
 }
 
+// 서비스 이중화: 1차 KT 워커(ktk8s-w1) / 2차 s1·wiki-01. 데이터 = /console/api/status 의 failover
+function dashFailoverHtml() {
+  const fo = DASH.snap && DASH.snap.failover;
+  if (!fo || !(fo.services || []).length) return '';
+  const side = (x, on, tag) => '<div class="dash-fo-side' + (on ? ' on' : '') + (x.alive ? '' : ' bad') + '">' +
+    '<span class="dash-fo-tag">' + tag + '</span><b>' + cfgEsc(x.name) + '</b>' +
+    '<span class="dash-fo-st">' + (x.alive ? '정상' + (x.latency_ms != null ? ' · ' + x.latency_ms + 'ms' : '') : '응답 없음') + (on ? ' · 서비스 중' : '') + '</span></div>';
+  const rows = fo.services.map(s => {
+    const st = s.serving === 'primary' ? ['1차 KT 서비스 중', 'ok'] : s.serving === 'secondary' ? ['2차로 전환됨', 'warn'] : ['중단', 'down'];
+    return '<div class="dash-fo-row"><div class="dash-fo-name"><b>' + cfgEsc(s.name) + '</b><span class="dash-fo-badge ' + st[1] + '">' + st[0] + '</span></div>' +
+      side(s.primary, s.serving === 'primary', '1차') + '<span class="dash-fo-arrow">→</span>' + side(s.secondary, s.serving === 'secondary', '2차') + '</div>';
+  }).join('');
+  return '<section class="dash-fo"><header><b>서비스 이중화</b><span>1차 KT Cloud 워커 · 장애 시 s1 nginx 가 2차로 자동 전환 · ' + dashFmtTime(fo.checked_at) + '</span></header>' + rows + '</section>';
+}
+
 function dashRender() {
   const grid = document.getElementById('matrix-5col-grid');
   if (!grid) return;
@@ -12671,7 +12703,7 @@ function dashRender() {
   const filter = typeof currentServiceFilter === 'string' ? currentServiceFilter : 'all';
   const instances = dashInstances();
 
-  grid.innerHTML = instances.map(i => {
+  grid.innerHTML = dashFailoverHtml() + instances.map(i => {
     const c = DASH_CLOUD[i.area] || ['기타', ''];
     const all = dashServices(i);
     const list = dashSort(filter === 'all' ? all.slice() : all.filter(s => s.type === filter));

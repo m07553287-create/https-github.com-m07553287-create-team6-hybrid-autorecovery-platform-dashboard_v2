@@ -141,9 +141,44 @@ async def probe_http(url):
         return {"alive": False, "error": f"API 응답 없음 ({type(e).__name__})", "latency_ms": None}
 
 
+# 1차(KT 워커) / 2차(s1·wiki-01) 이중화 상태. s1 nginx 앞단(18095·18096)이 응답 헤더로
+# 실제 응답한 쪽(X-Figteam-Upstream)을 알려 준다. 모두 읽기 전용 HTTP 조회.
+FAILOVER = [
+    {"id": "ppt", "name": "PPT 라이브", "front": "http://127.0.0.1:18095/api/ppt/health",
+     "primary": {"name": "ktk8s-w1 (KT)", "url": "http://10.200.0.5:18094/api/ppt/health"},
+     "secondary": {"name": "s1", "url": "http://127.0.0.1:18094/api/ppt/health"}},
+    {"id": "wiki", "name": "구성 위키", "front": "http://127.0.0.1:18096/api/health",
+     "primary": {"name": "ktk8s-w1 (KT)", "url": "http://10.200.0.5:8080/api/health"},
+     "secondary": {"name": "wiki-01 (OpenStack)", "url": "http://192.168.120.230:8080/api/health"}},
+]
+
+
+def _http_tier(url):
+    """(살아있음, 응답한 쪽 헤더, 지연 ms)"""
+    t0 = time.time()
+    try:
+        with urllib.request.urlopen(url, timeout=4) as r:
+            return 200 <= r.status < 400, r.headers.get("X-Figteam-Upstream"), int((time.time() - t0) * 1000)
+    except Exception:
+        return False, None, None
+
+
+async def probe_failover(items=FAILOVER):
+    loop = asyncio.get_running_loop()
+    async def one(svc):
+        (f_ok, tier, f_ms), (p_ok, _, p_ms), (s_ok, _, s_ms) = await asyncio.gather(
+            *(loop.run_in_executor(None, _http_tier, u) for u in (svc["front"], svc["primary"]["url"], svc["secondary"]["url"])))
+        serving = "primary" if (f_ok and tier == "kt-primary") else ("secondary" if f_ok else "down")
+        return {"id": svc["id"], "name": svc["name"], "serving": serving, "front_ms": f_ms,
+                "primary": {"name": svc["primary"]["name"], "alive": p_ok, "latency_ms": p_ms},
+                "secondary": {"name": svc["secondary"]["name"], "alive": s_ok, "latency_ms": s_ms}}
+    return {"checked_at": int(time.time()), "services": list(await asyncio.gather(*(one(s) for s in items)))}
+
+
 class Collector:
     def __init__(self, targets, order, interval):
         self.targets, self.order, self.interval = targets, order, interval
+        self.failover = FAILOVER
         self.snapshot = {"collected_at": None, "instances": []}
 
     def _meta(self, t):
@@ -160,9 +195,10 @@ class Collector:
             else:
                 r = await probe(t)
             return self._meta(t) | r
-        items = list(await asyncio.gather(*(one(i) for i in self.order)))
+        items, failover = await asyncio.gather(asyncio.gather(*(one(i) for i in self.order)), probe_failover(self.failover))
+        items = list(items)
         self.place(items)
-        self.snapshot = {"collected_at": int(time.time()), "instances": list(items)}
+        self.snapshot = {"collected_at": int(time.time()), "instances": list(items), "failover": failover}
         return self.snapshot
 
     @staticmethod

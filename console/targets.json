@@ -471,6 +471,16 @@
   "role": "엣지"
  },
  {
+  "id": "ktk8s-w1",
+  "area": "kt",
+  "name": "ktk8s-w1 (KT 워커)",
+  "role": "1차 서비스",
+  "desc": "10.200.0.5 · PPT·위키 1차 · k3s 노드 k8s-w2 · 2c/4GB",
+  "host": "10.200.0.5",
+  "http": "http://10.200.0.5:18094/api/ppt/health",
+  "disabled": "HTTP 상태만 수집 — 터미널 접속은 등록하지 않음"
+ },
+ {
   "id": "aws-dr",
   "area": "aws",
   "name": "aws-dr (Warm-Standby)",

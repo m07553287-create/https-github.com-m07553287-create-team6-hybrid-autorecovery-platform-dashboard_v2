@@ -234,6 +234,21 @@ function dashSort(list) {
   return list;
 }
 
+// 서비스 이중화: 1차 KT 워커(ktk8s-w1) / 2차 s1·wiki-01. 데이터 = /console/api/status 의 failover
+function dashFailoverHtml() {
+  const fo = DASH.snap && DASH.snap.failover;
+  if (!fo || !(fo.services || []).length) return '';
+  const side = (x, on, tag) => '<div class="dash-fo-side' + (on ? ' on' : '') + (x.alive ? '' : ' bad') + '">' +
+    '<span class="dash-fo-tag">' + tag + '</span><b>' + cfgEsc(x.name) + '</b>' +
+    '<span class="dash-fo-st">' + (x.alive ? '정상' + (x.latency_ms != null ? ' · ' + x.latency_ms + 'ms' : '') : '응답 없음') + (on ? ' · 서비스 중' : '') + '</span></div>';
+  const rows = fo.services.map(s => {
+    const st = s.serving === 'primary' ? ['1차 KT 서비스 중', 'ok'] : s.serving === 'secondary' ? ['2차로 전환됨', 'warn'] : ['중단', 'down'];
+    return '<div class="dash-fo-row"><div class="dash-fo-name"><b>' + cfgEsc(s.name) + '</b><span class="dash-fo-badge ' + st[1] + '">' + st[0] + '</span></div>' +
+      side(s.primary, s.serving === 'primary', '1차') + '<span class="dash-fo-arrow">→</span>' + side(s.secondary, s.serving === 'secondary', '2차') + '</div>';
+  }).join('');
+  return '<section class="dash-fo"><header><b>서비스 이중화</b><span>1차 KT Cloud 워커 · 장애 시 s1 nginx 가 2차로 자동 전환 · ' + dashFmtTime(fo.checked_at) + '</span></header>' + rows + '</section>';
+}
+
 function dashRender() {
   const grid = document.getElementById('matrix-5col-grid');
   if (!grid) return;
@@ -245,7 +260,7 @@ function dashRender() {
   const filter = typeof currentServiceFilter === 'string' ? currentServiceFilter : 'all';
   const instances = dashInstances();
 
-  grid.innerHTML = instances.map(i => {
+  grid.innerHTML = dashFailoverHtml() + instances.map(i => {
     const c = DASH_CLOUD[i.area] || ['기타', ''];
     const all = dashServices(i);
     const list = dashSort(filter === 'all' ? all.slice() : all.filter(s => s.type === filter));

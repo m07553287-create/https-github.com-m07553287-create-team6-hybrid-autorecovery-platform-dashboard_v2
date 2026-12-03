@@ -106,3 +106,18 @@ def test_s1_is_name_only():
     assert t["s1"].get("disabled") and t["s1"]["argv"] == ["true"] and not t["s1"].get("check")
     assert all(t[h].get("parent") != "s1" for h in ("controller", "compute1", "compute3", "compute4"))
     assert t["k8s-cp1"]["role"] == "마스터" and t["k8s-w1"]["role"] == "워커" and t["db-01"]["role"] == "DB"
+
+
+def test_failover_serving_from_header(monkeypatch):
+    import console.status as st
+    calls = {"http://f": (True, "kt-primary", 5), "http://p": (True, None, 4), "http://s": (True, None, 3)}
+    monkeypatch.setattr(st, "_http_tier", lambda u: calls[u])
+    items = [{"id": "ppt", "name": "PPT", "front": "http://f",
+              "primary": {"name": "kt", "url": "http://p"}, "secondary": {"name": "s1", "url": "http://s"}}]
+    r = asyncio.run(st.probe_failover(items))
+    assert r["services"][0]["serving"] == "primary"
+    calls["http://f"] = (True, "s1-secondary", 9); calls["http://p"] = (False, None, None)
+    r = asyncio.run(st.probe_failover(items))
+    assert r["services"][0]["serving"] == "secondary" and r["services"][0]["primary"]["alive"] is False
+    calls["http://f"] = (False, None, None)
+    assert asyncio.run(st.probe_failover(items))["services"][0]["serving"] == "down"
