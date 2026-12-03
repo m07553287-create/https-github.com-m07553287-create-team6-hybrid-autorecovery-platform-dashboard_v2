@@ -845,6 +845,32 @@ def web_sync_fields_locked() -> dict:
     }
 
 
+def normalize_script_item(val) -> dict:
+    if isinstance(val, str):
+        text = val.replace("\r\n", "\n").replace("\r", "\n")[:8000]
+        return {"speaker": "", "title": "", "text": text}
+    if isinstance(val, dict):
+        speaker = str(val.get("speaker") or "").strip()[:40]
+        title = str(val.get("title") or "").strip()[:80]
+        text = str(val.get("text") or "").replace("\r\n", "\n").replace("\r", "\n")[:8000]
+        return {"speaker": speaker, "title": title, "text": text}
+    return {"speaker": "", "title": "", "text": ""}
+
+
+def resolved_scripts_locked(deck_id: str) -> dict:
+    scripts = ppt_state.get("scripts") or {}
+    did = str(deck_id or ppt_state.get("active_deck_id") or "default")
+    if did == "default":
+        raw = scripts.get("default") or {}
+        return {str(k): normalize_script_item(v) for k, v in raw.items()}
+    merged = {}
+    for k, v in (scripts.get("_shared") or {}).items():
+        merged[str(k)] = normalize_script_item(v)
+    for k, v in (scripts.get(did) or {}).items():
+        merged[str(k)] = normalize_script_item(v)
+    return merged
+
+
 def default_state():
     return {
         "active_deck_id": "default",
@@ -871,6 +897,9 @@ def default_state():
         "preload_cmd_by": "",
         # 웹 시연 임베드: {덱ID: {"슬라이드번호": "/term/?scenario=os_demo..."}} — ZEP 송출 화면이 iframe 으로 띄운다
         "web_embeds": {},
+        # 발표자 스크립트: {덱ID|"_shared": {"슬라이드번호": {"speaker": "...", "title": "...", "text": "..."}}}
+        "scripts": {},
+        "scripts_rev": 0,
         # 진행자·팀원 → 송출 화면 원격 명령 (start / reset), 송출 화면 → 전원 진행 상태 보고
         "web_cmd": {"id": 0, "cmd": "", "slide": 0, "by": "", "at": 0.0},
         "web_status": {},
@@ -892,7 +921,7 @@ def load_state():
                 "active_deck_id", "active_deck_name", "active_deck_type",
                 "deck_version", "aspect_ratio",
                 "slides", "media", "current_slide", "total_slides", "presenter",
-                "presenter_lock", "updated_by", "web_embeds", "last_updated",
+                "presenter_lock", "updated_by", "web_embeds", "scripts", "scripts_rev", "last_updated",
             ):
                 if k in saved:
                     st[k] = saved[k]
@@ -927,7 +956,7 @@ def save_state_locked():
                 "active_deck_id", "active_deck_name", "active_deck_type",
                 "deck_version", "aspect_ratio",
                 "slides", "media", "current_slide", "total_slides", "presenter",
-                "presenter_lock", "updated_by", "last_updated", "web_embeds",
+                "presenter_lock", "updated_by", "last_updated", "web_embeds", "scripts", "scripts_rev",
             )
         }
         tmp = STATE_FILE + ".tmp"
@@ -1306,7 +1335,7 @@ REPLICA_MAX_DECK_BYTES = 1024 * 1024 * 1024
 REPLICA_STATE_KEYS = (
     "active_deck_id", "active_deck_name", "active_deck_type", "deck_version", "aspect_ratio",
     "slides", "media", "current_slide", "total_slides", "presenter",
-    "presenter_lock", "updated_by", "last_updated", "web_embeds",
+    "presenter_lock", "updated_by", "last_updated", "web_embeds", "scripts", "scripts_rev",
 )
 DECK_ID_RE = re.compile(r"deck_[A-Za-z0-9_-]{6,60}")
 
@@ -2083,6 +2112,7 @@ class PptHandler(BaseHTTPRequestHandler):
                         "media_state": ppt_state.get("media_state"),
                         "preload_cmd_id": ppt_state.get("preload_cmd_id", 0),
                         "preload_cmd_by": ppt_state.get("preload_cmd_by", ""),
+                        "scripts_rev": int(ppt_state.get("scripts_rev") or 0),
                         **web_sync_fields_locked(),
                     }
                 self.wfile.write(f"event: sync\ndata: {json.dumps(init_payload, ensure_ascii=False)}\n\n".encode("utf-8"))
@@ -2109,6 +2139,7 @@ class PptHandler(BaseHTTPRequestHandler):
                                 "preload_cmd_by": ppt_state.get("preload_cmd_by", ""),
                                 "sync_all_cmd_id": ppt_state.get("sync_all_cmd_id", 0),
                                 "sync_all_cmd_by": ppt_state.get("sync_all_cmd_by", ""),
+                                "scripts_rev": int(ppt_state.get("scripts_rev") or 0),
                                 **web_sync_fields_locked(),
                             }
                         else:
@@ -2284,11 +2315,27 @@ class PptHandler(BaseHTTPRequestHandler):
                 snap["participant_names"] = sorted({v["name"] for v in ppt_state["participants"].values() if v.get("name")})
                 snap.pop("participants", None)
                 snap.pop("web_embeds", None)
+                snap.pop("scripts", None)
+                snap["scripts_rev"] = int(ppt_state.get("scripts_rev") or 0)
                 snap.update(web_sync_fields_locked())
             snap["server"] = replica_public_status()
             if crole == "zep" and WEB_CLIP_GUEST_G:
                 snap["web_guest_g"] = WEB_CLIP_GUEST_G
             self.send_json(snap)
+            return
+
+        if path == "/api/ppt/scripts":
+            req_did = (qs.get("deck_id", [""])[0] or "").strip()[:64]
+            with ppt_lock:
+                did = req_did or str(ppt_state.get("active_deck_id") or "default")
+                items = resolved_scripts_locked(did)
+                rev = int(ppt_state.get("scripts_rev") or 0)
+            self.send_json({
+                "status": "ok",
+                "deck_id": did,
+                "rev": rev,
+                "items": items,
+            })
             return
 
         if path == "/api/ppt/decks":
@@ -2567,6 +2614,93 @@ class PptHandler(BaseHTTPRequestHandler):
                         ppt_state["last_updated"] = time.time()
                         save_state_locked()
                         notify_state_change_locked()
+                    elif act == "set_script":
+                        did = str(data.get("deck_id") or ppt_state.get("active_deck_id") or "default").strip()[:64]
+                        try:
+                            slide_no = int(data.get("slide") or ppt_state.get("current_slide") or 1)
+                        except (TypeError, ValueError):
+                            self.send_json({"status": "error", "message": "유효하지 않은 슬라이드 번호입니다."}, status=400)
+                            return
+                        slide_no = max(1, min(slide_no, 999))
+                        item = normalize_script_item({
+                            "speaker": data.get("speaker", ""),
+                            "title": data.get("title", ""),
+                            "text": data.get("text", ""),
+                        })
+                        sync_shared = bool(data.get("sync_shared", True))
+                        scripts = dict(ppt_state.get("scripts") or {})
+                        skey = str(slide_no)
+                        bucket = dict(scripts.get(did) or {})
+                        if item["text"] or item["speaker"] or item["title"]:
+                            bucket[skey] = item
+                        else:
+                            bucket.pop(skey, None)
+                        scripts[did] = bucket
+                        if did != "default" and sync_shared:
+                            shared = dict(scripts.get("_shared") or {})
+                            if item["text"] or item["speaker"] or item["title"]:
+                                shared[skey] = item
+                            else:
+                                shared.pop(skey, None)
+                            scripts["_shared"] = shared
+                        ppt_state["scripts"] = scripts
+                        ppt_state["scripts_rev"] = int(ppt_state.get("scripts_rev") or 0) + 1
+                        ppt_state["last_updated"] = time.time()
+                        save_state_locked()
+                        notify_state_change_locked()
+                        self.send_json({
+                            "status": "ok",
+                            "deck_id": did,
+                            "slide": slide_no,
+                            "scripts_rev": ppt_state["scripts_rev"],
+                            "item": item,
+                        })
+                        return
+                    elif act == "set_scripts_bulk":
+                        did = str(data.get("deck_id") or ppt_state.get("active_deck_id") or "default").strip()[:64]
+                        raw_items = data.get("items") or {}
+                        if not isinstance(raw_items, dict):
+                            self.send_json({"status": "error", "message": "items 는 객체여야 합니다."}, status=400)
+                            return
+                        sync_shared = bool(data.get("sync_shared", True))
+                        replace_all = bool(data.get("replace", False))
+                        scripts = dict(ppt_state.get("scripts") or {})
+                        bucket = {} if replace_all else dict(scripts.get(did) or {})
+                        shared = ({} if replace_all else dict(scripts.get("_shared") or {})) if (did != "default" and sync_shared) else None
+                        cnt = 0
+                        for k, v in raw_items.items():
+                            try:
+                                sno = int(k)
+                            except (TypeError, ValueError):
+                                continue
+                            if sno < 1 or sno > 999:
+                                continue
+                            skey = str(sno)
+                            item = normalize_script_item(v)
+                            if item["text"] or item["speaker"] or item["title"]:
+                                bucket[skey] = item
+                                if shared is not None:
+                                    shared[skey] = item
+                            else:
+                                bucket.pop(skey, None)
+                                if shared is not None:
+                                    shared.pop(skey, None)
+                            cnt += 1
+                        scripts[did] = bucket
+                        if shared is not None:
+                            scripts["_shared"] = shared
+                        ppt_state["scripts"] = scripts
+                        ppt_state["scripts_rev"] = int(ppt_state.get("scripts_rev") or 0) + 1
+                        ppt_state["last_updated"] = time.time()
+                        save_state_locked()
+                        notify_state_change_locked()
+                        self.send_json({
+                            "status": "ok",
+                            "deck_id": did,
+                            "count": cnt,
+                            "scripts_rev": ppt_state["scripts_rev"],
+                        })
+                        return
                     elif act == "laser":
                         laser = data.get("laser") or {"x": -1, "y": -1, "active": False, "sender": ""}
                         ppt_state["laser"] = laser

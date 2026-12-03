@@ -136,22 +136,33 @@
   }
   .laser-btn.active { background: #dc2626; border-color: #ef4444; color: #fff; }
 
-  /* 중앙 슬라이드 뷰어 영역 */
+  /* 중앙 슬라이드 뷰어 + 우측 발표 스크립트 영역 */
   .workspace {
     flex: 1;
+    min-height: 0;
     display: flex;
-    flex-direction: column;
+    flex-direction: row;
+    justify-content: center;
+    align-items: stretch;
+    gap: 0;
+    padding: 10px 14px 6px;
+    position: relative;
+    overflow: hidden;
+  }
+  .slide-pane {
+    flex: 1 1 0;
+    min-width: 0;
+    min-height: 0;
+    display: flex;
     justify-content: center;
     align-items: center;
-    padding: 12px 18px 6px;
-    position: relative;
     overflow: hidden;
   }
   .slide-frame {
     width: 100%;
     max-width: 1320px;
     aspect-ratio: 16 / 9;
-    max-height: calc(100vh - 160px);
+    max-height: 100%;
     background: #0f172a;
     border: 1px solid #334155;
     border-radius: 12px;
@@ -160,7 +171,338 @@
     overflow: hidden;
     display: flex;
     flex-direction: column;
-    transition: all 0.25s ease;
+    transition: box-shadow 0.25s ease, border-radius 0.25s ease;
+  }
+
+  /* 슬라이드 ↔ 스크립트 드래그 분할선 */
+  .script-splitter {
+    width: 10px;
+    flex-shrink: 0;
+    cursor: col-resize;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    user-select: none;
+    touch-action: none;
+  }
+  .script-splitter::after {
+    content: "";
+    width: 3px;
+    height: 44px;
+    border-radius: 999px;
+    background: #334155;
+    transition: background 0.15s, height 0.15s;
+  }
+  .script-splitter:hover::after,
+  .script-splitter.dragging::after {
+    background: #38bdf8;
+    height: 72px;
+  }
+
+  /* 우측 발표 스크립트 패널 */
+  .script-pane {
+    width: var(--script-pane-w, 410px);
+    min-width: 260px;
+    max-width: 56vw;
+    flex-shrink: 0;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    background: #0b1222;
+    border: 1px solid #334155;
+    border-radius: 12px;
+    box-shadow: 0 10px 30px rgba(0,0,0,0.45);
+    overflow: hidden;
+  }
+  body.script-hidden .script-pane,
+  body.script-hidden .script-splitter {
+    display: none !important;
+  }
+  .script-head {
+    background: #0f172a;
+    border-bottom: 1px solid #1e293b;
+    padding: 9px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    flex-shrink: 0;
+  }
+  .script-head-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+  }
+  .script-head-title {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 13px;
+    font-weight: 800;
+    color: #38bdf8;
+    min-width: 0;
+  }
+  .script-slide-tag {
+    background: #1e293b;
+    border: 1px solid #334155;
+    color: #e2e8f0;
+    font-family: monospace;
+    font-size: 11px;
+    font-weight: 800;
+    padding: 2px 7px;
+    border-radius: 999px;
+    white-space: nowrap;
+  }
+  .script-speaker-pill {
+    background: rgba(245, 158, 11, 0.16);
+    border: 1px solid rgba(245, 158, 11, 0.5);
+    color: #fcd34d;
+    font-size: 11px;
+    font-weight: 800;
+    padding: 2px 8px;
+    border-radius: 999px;
+    white-space: nowrap;
+    max-width: 110px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .script-head-actions {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    flex-shrink: 0;
+  }
+  .sc-btn {
+    background: #1e293b;
+    border: 1px solid #334155;
+    color: #e2e8f0;
+    padding: 3px 8px;
+    border-radius: 6px;
+    font-size: 11.5px;
+    font-weight: 700;
+    cursor: pointer;
+    line-height: 1.35;
+    white-space: nowrap;
+  }
+  .sc-btn:hover { background: #334155; color: #fff; }
+  .sc-btn.primary { background: #2563eb; border-color: #3b82f6; color: #fff; }
+  .sc-btn.primary:hover { background: #1d4ed8; }
+  .sc-btn.active { background: #0f766e; border-color: #14b8a6; color: #fff; }
+
+  /* 글자 크기 조절 바 */
+  .script-fontbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    background: #070d1b;
+    border: 1px solid #1e293b;
+    border-radius: 8px;
+    padding: 5px 8px;
+  }
+  .script-font-controls {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex: 1;
+    min-width: 0;
+  }
+  .script-font-controls input[type="range"] {
+    flex: 1;
+    min-width: 72px;
+    accent-color: #38bdf8;
+    cursor: pointer;
+    height: 5px;
+  }
+  .script-font-val {
+    font-family: monospace;
+    font-size: 11.5px;
+    font-weight: 800;
+    color: #38bdf8;
+    min-width: 34px;
+    text-align: right;
+  }
+  .script-sub-title {
+    font-size: 12px;
+    font-weight: 700;
+    color: #93c5fd;
+    padding: 6px 12px;
+    background: rgba(30, 41, 59, 0.55);
+    border-bottom: 1px solid #1e293b;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    flex-shrink: 0;
+  }
+
+  /* 스크립트 읽기 영역 */
+  .script-read-view {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 16px 18px 20px;
+    background: #070d1b;
+    color: #f8fafc;
+    font-size: var(--script-font-size, 18px);
+    line-height: 1.78;
+    word-break: keep-all;
+    overflow-wrap: break-word;
+    scrollbar-width: thin;
+    scrollbar-color: #334155 #070d1b;
+  }
+  .script-read-view .sc-p {
+    margin-bottom: 0.78em;
+  }
+  .script-read-view .sc-p:last-child {
+    margin-bottom: 0;
+  }
+  .script-read-view .sc-em {
+    background: rgba(250, 204, 21, 0.16);
+    color: #fde68a;
+    font-weight: 800;
+    padding: 0 3px;
+    border-radius: 4px;
+  }
+  .script-read-view .sc-cue {
+    background: rgba(56, 189, 248, 0.11);
+    border-left: 3px solid #38bdf8;
+    color: #bae6fd;
+    padding: 6px 10px;
+    border-radius: 4px;
+    font-size: 0.88em;
+    margin-bottom: 0.72em;
+  }
+  .script-read-view .sc-hr {
+    border: 0;
+    border-top: 1px dashed #334155;
+    margin: 10px 0;
+  }
+  .script-empty {
+    color: #64748b;
+    font-size: 13.5px;
+    line-height: 1.65;
+    text-align: center;
+    padding: 28px 14px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 12px;
+  }
+
+  /* 스크립트 편집 영역 */
+  .script-edit-view {
+    flex: 1;
+    min-height: 0;
+    display: none;
+    flex-direction: column;
+    gap: 8px;
+    padding: 10px 12px;
+    background: #070d1b;
+  }
+  .script-edit-view.show {
+    display: flex;
+  }
+  .script-edit-meta {
+    display: grid;
+    grid-template-columns: 110px 1fr;
+    gap: 6px;
+  }
+  .script-edit-meta input {
+    background: #0f172a;
+    border: 1px solid #334155;
+    color: #f8fafc;
+    border-radius: 6px;
+    padding: 6px 8px;
+    font-size: 12px;
+    font-weight: 700;
+    outline: none;
+  }
+  .script-edit-meta input:focus,
+  .script-edit-textarea:focus {
+    border-color: #38bdf8;
+  }
+  .script-edit-textarea {
+    flex: 1;
+    min-height: 120px;
+    width: 100%;
+    resize: none;
+    background: #0f172a;
+    border: 1px solid #334155;
+    color: #f8fafc;
+    border-radius: 8px;
+    padding: 12px 14px;
+    font-family: inherit;
+    font-size: var(--script-font-size, 18px);
+    line-height: 1.72;
+    outline: none;
+  }
+  .script-edit-actions {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .script-edit-hint {
+    font-size: 11px;
+    color: #64748b;
+  }
+
+  /* 다음 장 미리보기 */
+  .script-next-box {
+    background: #0f172a;
+    border-top: 1px solid #1e293b;
+    padding: 7px 12px;
+    font-size: 11.5px;
+    color: #94a3b8;
+    flex-shrink: 0;
+    cursor: pointer;
+  }
+  .script-next-box:hover { background: #162238; }
+  .script-next-label {
+    font-size: 10.5px;
+    font-weight: 800;
+    color: #38bdf8;
+    margin-bottom: 2px;
+    display: flex;
+    justify-content: space-between;
+    gap: 6px;
+  }
+  .script-next-text {
+    color: #cbd5e1;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    line-height: 1.45;
+  }
+
+  /* 스크립트 하단 바 */
+  .script-footer {
+    background: #0b1120;
+    border-top: 1px solid #1e293b;
+    padding: 6px 10px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    font-size: 11px;
+    color: #94a3b8;
+    flex-shrink: 0;
+  }
+
+  @media (max-width: 960px) {
+    .workspace {
+      flex-direction: column;
+      gap: 8px;
+    }
+    .script-splitter {
+      display: none !important;
+    }
+    .script-pane {
+      width: 100% !important;
+      max-width: 100%;
+      height: 38vh;
+    }
   }
 
   /* ZEP 공유 클린 모드 스타일 */
@@ -178,13 +520,21 @@
     opacity: 1;
   }
   body.zep-clean-mode .notes-drawer,
-  body.zep-clean-mode .thumb-bar {
+  body.zep-clean-mode .thumb-bar,
+  body.zep-clean-mode .script-pane,
+  body.zep-clean-mode .script-splitter {
     display: none !important;
   }
   body.zep-clean-mode .workspace {
     padding: 0 !important;
   }
+  body.zep-clean-mode .slide-pane {
+    width: 100vw !important;
+    height: 100vh !important;
+  }
   body.zep-clean-mode .slide-frame {
+    width: 100vw !important;
+    height: 100vh !important;
     max-width: 100vw;
     max-height: 100vh;
     border-radius: 0;
@@ -203,8 +553,14 @@
   body.zep-cast-mode .notes-drawer,
   body.zep-cast-mode .thumb-bar,
   body.zep-cast-mode .zep-badge,
-  body.zep-cast-mode .modal-overlay {
+  body.zep-cast-mode .modal-overlay,
+  body.zep-cast-mode .script-pane,
+  body.zep-cast-mode .script-splitter {
     display: none !important;
+  }
+  body.zep-cast-mode .slide-pane {
+    width: 100vw !important;
+    height: 100vh !important;
   }
   body.zep-cast-mode .app-container {
     height: 100vh !important;
@@ -768,6 +1124,7 @@
       <span id="part-count-badge" style="font-size:11px; color:#94a3b8; font-weight:700; white-space:nowrap; cursor:pointer;" onclick="openReadinessModal()" title="현재 라이브 접속자 및 PPT 전체 동기화 현황 보기">👥 1명</span>
       <button id="sync-mode-btn" class="sync-badge sync-on" onclick="toggleSyncMode()">동기화: 전체 연동 🟢</button>
       <button id="laser-btn" class="laser-btn" onclick="toggleLaser()">🔴 레이저</button>
+      <button type="button" id="btn-script-toggle" class="nav-btn" onclick="toggleScriptPane()" style="background:#0f3a4a; border-color:#38bdf8; color:#e0f2fe; font-size:11.5px; padding:6px 9px;" title="슬라이드 옆 발표 스크립트 패널 열기/숨기기 (S)">📜 스크립트</button>
       <button class="nav-btn" onclick="copyZepCastUrl()" style="background:#4c1d95; border-color:#7c3aed; color:#e9d5ff; font-size:11.5px; padding:6px 9px;" title="ZEP 임베드/화면공유용 수신 전용 URL(?view=zep)을 복사합니다">🔗 ZEP 링크</button>
       <button class="nav-btn" onclick="configureWebEmbed()" style="background:#0f3340; border-color:#19b8c4; color:#7fe3ea; font-size:11.5px; padding:6px 9px;" title="현재 슬라이드에 웹 시연 페이지(예: /term/?scenario=os_demo)를 연결합니다. ZEP 수신창이 iframe 으로 띄웁니다">🖥 웹 시연</button>
       <button class="nav-btn" onclick="openZepCastWindow()" style="background:#7c3aed; border-color:#8b5cf6; color:#fff; font-weight:800;" title="메뉴와 헤더가 완전히 제거된 ZEP 전체화면 수신 전용 창을 엽니다">📺 ZEP 수신창</button>
@@ -781,22 +1138,89 @@
     <span>🖥️ ZEP 화면공유 중</span> · <span>일반 뷰 복귀 (ESC/H) ↻</span>
   </div>
 
-  <!-- 메인 16:9 슬라이드 화면 -->
+  <!-- 메인 16:9 슬라이드 화면 + 우측 발표 스크립트 패널 -->
   <main class="workspace" id="workspace">
-    <div class="slide-frame" id="slide-frame">
-      <div id="laser-dot"><span id="laser-tag"></span></div>
-      <div class="slide-content" id="slide-content">
-        <!-- JS로 현재 슬라이드 동적 렌더링 -->
+    <div class="slide-pane" id="slide-pane">
+      <div class="slide-frame" id="slide-frame">
+        <div id="laser-dot"><span id="laser-tag"></span></div>
+        <div class="slide-content" id="slide-content">
+          <!-- JS로 현재 슬라이드 동적 렌더링 -->
+        </div>
+        <div class="ppt-web-layer" id="ppt-web-layer"></div>
+        <div class="ppt-web-panel" id="ppt-web-panel"></div>
       </div>
-      <div class="ppt-web-layer" id="ppt-web-layer"></div>
-      <div class="ppt-web-panel" id="ppt-web-panel"></div>
     </div>
+
+    <div class="script-splitter" id="script-splitter" title="좌우로 드래그해 스크립트 영역 너비 조절"></div>
+
+    <aside class="script-pane" id="script-pane" aria-label="발표 스크립트">
+      <div class="script-head">
+        <div class="script-head-top">
+          <div class="script-head-title">
+            <span>📜 스크립트</span>
+            <span class="script-slide-tag" id="script-slide-tag">1 / 3</span>
+            <span class="script-speaker-pill" id="script-speaker-pill" style="display:none;"></span>
+          </div>
+          <div class="script-head-actions">
+            <button type="button" class="sc-btn" id="btn-script-edit" onclick="toggleScriptEditMode()" title="현재 슬라이드 스크립트 편집">✏️ 편집</button>
+            <button type="button" class="sc-btn" onclick="toggleScriptPane(false)" title="스크립트 패널 숨기기 (S)">✕</button>
+          </div>
+        </div>
+        <div class="script-fontbar">
+          <div class="script-font-controls" title="스크립트 글자 크기 조절 (12px ~ 38px)">
+            <button type="button" class="sc-btn" onclick="adjustScriptFont(-2)" title="글자 작게">가-</button>
+            <input type="range" id="script-font-range" min="12" max="38" step="1" value="18" oninput="setScriptFontSize(this.value)" aria-label="스크립트 글자 크기">
+            <button type="button" class="sc-btn" onclick="adjustScriptFont(2)" title="글자 크게">가+</button>
+            <span class="script-font-val" id="script-font-val">18px</span>
+            <button type="button" class="sc-btn" onclick="setScriptFontSize(18)" title="기본 글자 크기(18px)로 초기화" style="padding:3px 6px; font-size:10.5px;">↺</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="script-sub-title" id="script-title-label" style="display:none;"></div>
+
+      <!-- 읽기 영역 -->
+      <div class="script-read-view" id="script-read-view"></div>
+
+      <!-- 편집 영역 -->
+      <div class="script-edit-view" id="script-edit-view">
+        <div class="script-edit-meta">
+          <input type="text" id="script-edit-speaker" placeholder="발표자 (예: 이근규)" maxlength="40">
+          <input type="text" id="script-edit-title" placeholder="소제목 (예: 개요 1 배경, 기획 의도)" maxlength="80">
+        </div>
+        <textarea class="script-edit-textarea" id="script-edit-text" placeholder="이 슬라이드에서 읽을 발표 스크립트를 입력하세요.&#10;**강조할 단어**는 별표 두 개로 감싸면 읽기 화면에서 노란색으로 강조됩니다."></textarea>
+        <div class="script-edit-actions">
+          <span class="script-edit-hint">Ctrl/⌘+Enter 저장 · 전 서버 실시간 동기화</span>
+          <div style="display:flex; gap:6px;">
+            <button type="button" class="sc-btn" onclick="cancelScriptEdit()">취소</button>
+            <button type="button" class="sc-btn primary" id="btn-script-save" onclick="saveCurrentSlideScript()">💾 저장</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 다음 슬라이드 미리보기 -->
+      <div class="script-next-box" id="script-next-box" onclick="nextSlide()" style="display:none;" title="클릭하면 다음 슬라이드로 이동합니다">
+        <div class="script-next-label">
+          <span id="script-next-head">▶ 다음 장 미리보기</span>
+          <span style="color:#64748b;">클릭 → 이동</span>
+        </div>
+        <div class="script-next-text" id="script-next-text"></div>
+      </div>
+
+      <div class="script-footer">
+        <span id="script-stats">0자 · 약 0초</span>
+        <div style="display:flex; gap:4px; align-items:center;">
+          <button type="button" class="sc-btn" onclick="prevSlide()" title="이전 슬라이드">◀ 이전</button>
+          <button type="button" class="sc-btn primary" onclick="nextSlide()" title="다음 슬라이드">다음 ▶</button>
+        </div>
+      </div>
+    </aside>
   </main>
 
   <!-- 발표자 스피커 노트 -->
   <div class="notes-drawer">
     <div>💡 <b>발표 멘트 요약</b>: <span id="speaker-note" class="notes-text">-</span></div>
-    <div style="font-size:11px; color:#64748b;">방향키(←, →), Space, P(동영상 재생/정지), H(ZEP모드), F(전체화면)</div>
+    <div style="font-size:11px; color:#64748b;">방향키(←, →), Space, S(스크립트), P(동영상 재생/정지), H(ZEP모드), F(전체화면)</div>
   </div>
 
   <!-- 하단 썸네일 스트립 -->
@@ -1910,6 +2334,34 @@ function setSyncLiveBadge(mediaId, text, active) {
   }
 }
 
+function fitSlideFrameBox() {
+  const pane = document.getElementById('slide-pane');
+  const frame = document.getElementById('slide-frame');
+  if (!pane || !frame) return;
+  if (document.body.classList.contains('zep-cast-mode') || document.body.classList.contains('zep-clean-mode')) {
+    frame.style.width = '';
+    frame.style.height = '';
+    fitSlideStage();
+    try { webSyncLayer(); } catch (e) {}
+    return;
+  }
+  const ar = activeAspectRatio || (16 / 9);
+  const pw = pane.clientWidth;
+  const ph = pane.clientHeight;
+  if (!pw || !ph) return;
+  const maxW = Math.min(pw, 1320);
+  let w = maxW;
+  let h = w / ar;
+  if (h > ph) {
+    h = ph;
+    w = h * ar;
+  }
+  frame.style.width = Math.floor(w) + 'px';
+  frame.style.height = Math.floor(h) + 'px';
+  fitSlideStage();
+  try { webSyncLayer(); } catch (e) {}
+}
+
 function fitSlideStage() {
   const outer = document.getElementById('slide-stage-outer');
   const stage = document.getElementById('slide-media-stage');
@@ -1932,8 +2384,8 @@ function fitSlideStage() {
   stage.style.width = w + 'px';
   stage.style.height = h + 'px';
 }
-window.addEventListener('resize', fitSlideStage);
-document.addEventListener('fullscreenchange', () => setTimeout(fitSlideStage, 60));
+window.addEventListener('resize', fitSlideFrameBox);
+document.addEventListener('fullscreenchange', () => setTimeout(fitSlideFrameBox, 60));
 
 function canControlNow() {
   if (isGuestCastMode) return false;
@@ -3023,9 +3475,11 @@ function renderSlide(idx) {
     `;
   }
 
+  fitSlideFrameBox();
   webSyncLayer();
   webDecorateStage();
   webRenderPanel();
+  renderScriptPane(idx);
 
   // 썸네일 활성화 상태 동기화
   document.querySelectorAll('.thumb-item').forEach((el, i) => {
@@ -3145,7 +3599,7 @@ function prevSlide() {
 function toggleZepMode() {
   isZepMode = !isZepMode;
   document.body.classList.toggle('zep-clean-mode', isZepMode);
-  setTimeout(fitSlideStage, 50);
+  setTimeout(fitSlideFrameBox, 50);
 }
 
 // 발표자 변경 모달 제어
@@ -3714,7 +4168,7 @@ function toggleFullscreen() {
 
 // 키보드 단축키 지원 (발표자/진행자 최적화)
 window.addEventListener('keydown', (e) => {
-  if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+  if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.tagName === 'SELECT' || e.target.isContentEditable) return;
   if (e.key === 'p' || e.key === 'P') {
     const firstM = (deckMedia || []).find(m => Number(m.slide) === Number(currentSlide));
     if (firstM) {
@@ -3729,6 +4183,8 @@ window.addEventListener('keydown', (e) => {
     nextSlide();
   } else if (e.key === 'ArrowLeft' || e.key === 'PageUp') {
     prevSlide();
+  } else if (e.key === 's' || e.key === 'S') {
+    if (!isGuestCastMode) toggleScriptPane();
   } else if (e.key === 'h' || e.key === 'H') {
     toggleZepMode();
   } else if (e.key === 'f' || e.key === 'F') {
@@ -3864,6 +4320,12 @@ async function pollPptState(forceFromSync = false) {
       applyPresenterSlowestPacing(d.sync_floor);
     }
     applyWebSync(d);
+    if (!isGuestCastMode) {
+      const sRev = Number(d.scripts_rev || 0);
+      if (sRev !== lastScriptsRev || activeDeckId !== loadedScriptsDeckId) {
+        loadDeckScripts(activeDeckId);
+      }
+    }
 
     // 5. 레이저 포인터 수신 렌더링
     if (!isLaserActive && d.laser && d.laser.active) {
@@ -3918,6 +4380,9 @@ function connectPptSse() {
           applyRemoteMediaState(d.media_state, d.server_now || estServerNow());
         }
         applyWebSync(d);
+        if (!isGuestCastMode && typeof d.scripts_rev === 'number' && d.scripts_rev !== lastScriptsRev) {
+          loadDeckScripts(activeDeckId);
+        }
       } catch (e) {}
     });
     pptEventSource.onerror = () => {
@@ -3928,8 +4393,339 @@ function connectPptSse() {
   } catch (e) {}
 }
 
+// =========================================================================
+// 발표 스크립트 사이드 패널 (읽기 · 글자 크기 조절 · 실시간 편집 · 너비 드래그)
+// =========================================================================
+let scriptMap = {};
+let lastScriptsRev = -1;
+let loadedScriptsDeckId = '';
+let scriptsFetchInFlight = false;
+let scriptEditActive = false;
+let scriptEditSlide = 0;
+let scriptPaneOpen = !isGuestCastMode && (localStorage.getItem('figteam_ppt_script_open') !== '0');
+let scriptFontSize = Math.max(12, Math.min(38, parseInt(localStorage.getItem('figteam_ppt_script_font') || '18', 10) || 18));
+let scriptPaneWidth = Math.max(260, Math.min(780, parseInt(localStorage.getItem('figteam_ppt_script_width') || '410', 10) || 410));
+
+function escScriptHtml(str) {
+  return String(str || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function formatScriptBodyHtml(rawText) {
+  const txt = String(rawText || '').trim();
+  if (!txt) return '';
+  const blocks = txt.split(/\n{2,}/);
+  return blocks.map(blk => {
+    const trimmed = blk.trim();
+    if (!trimmed) return '';
+    if (/^-{3,}$/.test(trimmed)) return '<hr class="sc-hr">';
+    const lines = trimmed.split('\n').map(line => {
+      let safe = escScriptHtml(line.trim());
+      safe = safe.replace(/\*\*(.+?)\*\*/g, '<mark class="sc-em">$1</mark>');
+      return safe;
+    }).join('<br>');
+    if (/^(?:\[|▶|→|※|-\s*재생)/.test(trimmed)) {
+      return `<div class="sc-cue">${lines}</div>`;
+    }
+    return `<p class="sc-p">${lines}</p>`;
+  }).join('');
+}
+
+function setScriptFontSize(val) {
+  const n = Math.max(12, Math.min(38, parseInt(val, 10) || 18));
+  scriptFontSize = n;
+  localStorage.setItem('figteam_ppt_script_font', String(n));
+  const pane = document.getElementById('script-pane');
+  if (pane) pane.style.setProperty('--script-font-size', n + 'px');
+  const rng = document.getElementById('script-font-range');
+  if (rng && String(rng.value) !== String(n)) rng.value = String(n);
+  const lbl = document.getElementById('script-font-val');
+  if (lbl) lbl.textContent = n + 'px';
+}
+
+function adjustScriptFont(delta) {
+  setScriptFontSize(scriptFontSize + delta);
+}
+
+function applyScriptPaneWidth(w) {
+  const clamped = Math.max(260, Math.min(Math.floor(window.innerWidth * 0.56), Math.min(780, Math.round(w))));
+  scriptPaneWidth = clamped;
+  localStorage.setItem('figteam_ppt_script_width', String(clamped));
+  const pane = document.getElementById('script-pane');
+  if (pane) pane.style.setProperty('--script-pane-w', clamped + 'px');
+  fitSlideFrameBox();
+}
+
+function toggleScriptPane(forceState) {
+  if (isGuestCastMode) return;
+  scriptPaneOpen = (typeof forceState === 'boolean') ? forceState : !scriptPaneOpen;
+  localStorage.setItem('figteam_ppt_script_open', scriptPaneOpen ? '1' : '0');
+  document.body.classList.toggle('script-hidden', !scriptPaneOpen);
+  const btn = document.getElementById('btn-script-toggle');
+  if (btn) {
+    btn.style.background = scriptPaneOpen ? '#0f3a4a' : '#1e293b';
+    btn.style.borderColor = scriptPaneOpen ? '#38bdf8' : '#334155';
+    btn.style.color = scriptPaneOpen ? '#e0f2fe' : '#94a3b8';
+  }
+  setTimeout(fitSlideFrameBox, 20);
+}
+
+async function loadDeckScripts(deckId, force = false) {
+  if (isGuestCastMode) return;
+  if (scriptsFetchInFlight && !force) return;
+  scriptsFetchInFlight = true;
+  try {
+    const q = deckId ? ('?deck_id=' + encodeURIComponent(deckId)) : '';
+    const r = await fetch('/api/ppt/scripts' + q, { cache: 'no-store' });
+    if (!r.ok) return;
+    const d = await r.json();
+    if (d && d.status === 'ok') {
+      scriptMap = d.items || {};
+      lastScriptsRev = Number(d.rev || 0);
+      loadedScriptsDeckId = d.deck_id || deckId || activeDeckId;
+      renderScriptPane(currentSlide, true);
+    }
+  } catch (e) {
+  } finally {
+    scriptsFetchInFlight = false;
+  }
+}
+
+function renderScriptPane(idx, keepScroll = false) {
+  if (isGuestCastMode) return;
+  const sNo = Number(idx || currentSlide || 1);
+  const tagEl = document.getElementById('script-slide-tag');
+  if (tagEl) tagEl.textContent = `${sNo} / ${totalSlides}`;
+
+  // 슬라이드가 바뀌었을 때 편집 중이던 다른 장 편집 창은 닫음
+  if (scriptEditActive && scriptEditSlide !== sNo) {
+    scriptEditActive = false;
+    scriptEditSlide = 0;
+    const ev = document.getElementById('script-edit-view');
+    const rv = document.getElementById('script-read-view');
+    const eb = document.getElementById('btn-script-edit');
+    if (ev) ev.classList.remove('show');
+    if (rv) rv.style.display = 'block';
+    if (eb) eb.classList.remove('active');
+  }
+
+  const item = scriptMap[String(sNo)] || null;
+  const speaker = item && item.speaker ? item.speaker : '';
+  const title = item && item.title ? item.title : '';
+  const text = item && item.text ? item.text : '';
+
+  const spEl = document.getElementById('script-speaker-pill');
+  if (spEl) {
+    if (speaker) {
+      spEl.textContent = '🎤 ' + speaker;
+      spEl.style.display = 'inline-block';
+    } else {
+      spEl.style.display = 'none';
+    }
+  }
+  const titleEl = document.getElementById('script-title-label');
+  if (titleEl) {
+    if (title) {
+      titleEl.textContent = title;
+      titleEl.style.display = 'block';
+    } else {
+      titleEl.style.display = 'none';
+    }
+  }
+
+  const readEl = document.getElementById('script-read-view');
+  if (readEl) {
+    if (text.trim()) {
+      readEl.innerHTML = formatScriptBodyHtml(text);
+    } else {
+      readEl.innerHTML = `
+        <div class="script-empty">
+          <div>📝 <b>${sNo}번 슬라이드</b>에 등록된 발표 스크립트가 아직 없습니다.</div>
+          <div style="font-size:12px; color:#94a3b8;">상단 <b>[✏️ 편집]</b>을 눌러 이 장의 스크립트를 바로 작성·저장할 수 있습니다.</div>
+          <button type="button" class="sc-btn primary" onclick="toggleScriptEditMode(true)" style="padding:7px 14px; font-size:12.5px;">✏️ 지금 스크립트 작성하기</button>
+        </div>
+      `;
+    }
+    if (!keepScroll) readEl.scrollTop = 0;
+  }
+
+  // 글자수 · 예상 발화 시간 (한국어 발표 기준 분당 약 320자)
+  const cleanChars = text.replace(/\*\*/g, '').replace(/\s+/g, '').length;
+  const estSec = cleanChars > 0 ? Math.max(3, Math.round((cleanChars / 320) * 60)) : 0;
+  const statsEl = document.getElementById('script-stats');
+  if (statsEl) {
+    if (cleanChars > 0) {
+      const m = Math.floor(estSec / 60);
+      const s = estSec % 60;
+      const tStr = m > 0 ? `${m}분 ${s}초` : `${s}초`;
+      statsEl.textContent = `${cleanChars}자 · 예상 약 ${tStr}`;
+    } else {
+      statsEl.textContent = '스크립트 미등록';
+    }
+  }
+
+  // 하단 1줄 요약 바(#speaker-note)에도 스크립트 첫 줄 반영
+  const noteEl = document.getElementById('speaker-note');
+  if (noteEl && activeDeckType === 'custom' && text.trim()) {
+    const firstLine = text.replace(/\*\*/g, '').replace(/\s+/g, ' ').trim();
+    const prefix = speaker ? `[${speaker}] ` : '';
+    noteEl.innerText = prefix + (firstLine.length > 96 ? firstLine.slice(0, 96) + '…' : firstLine);
+  }
+
+  // 다음 장 미리보기
+  const nextBox = document.getElementById('script-next-box');
+  const nextHead = document.getElementById('script-next-head');
+  const nextText = document.getElementById('script-next-text');
+  if (nextBox && nextHead && nextText) {
+    const nextNo = sNo + 1;
+    const nextItem = nextNo <= totalSlides ? scriptMap[String(nextNo)] : null;
+    if (nextNo <= totalSlides && nextItem && nextItem.text && nextItem.text.trim()) {
+      const nSp = nextItem.speaker ? ` · ${nextItem.speaker}` : '';
+      const nTi = nextItem.title ? ` (${nextItem.title})` : '';
+      nextHead.textContent = `▶ 다음 ${nextNo}장${nSp}${nTi}`;
+      nextText.textContent = nextItem.text.replace(/\*\*/g, '').replace(/\s+/g, ' ').trim();
+      nextBox.style.display = 'block';
+    } else {
+      nextBox.style.display = 'none';
+    }
+  }
+}
+
+function toggleScriptEditMode(forceOpen) {
+  if (isGuestCastMode) return;
+  const next = (typeof forceOpen === 'boolean') ? forceOpen : !scriptEditActive;
+  scriptEditActive = next;
+  scriptEditSlide = next ? currentSlide : 0;
+  const ev = document.getElementById('script-edit-view');
+  const rv = document.getElementById('script-read-view');
+  const eb = document.getElementById('btn-script-edit');
+  if (next) {
+    const item = scriptMap[String(currentSlide)] || { speaker: '', title: '', text: '' };
+    const spIn = document.getElementById('script-edit-speaker');
+    const tiIn = document.getElementById('script-edit-title');
+    const txIn = document.getElementById('script-edit-text');
+    if (spIn) spIn.value = item.speaker || '';
+    if (tiIn) tiIn.value = item.title || '';
+    if (txIn) txIn.value = item.text || '';
+    if (rv) rv.style.display = 'none';
+    if (ev) ev.classList.add('show');
+    if (eb) eb.classList.add('active');
+    if (txIn) setTimeout(() => txIn.focus(), 20);
+  } else {
+    if (ev) ev.classList.remove('show');
+    if (rv) rv.style.display = 'block';
+    if (eb) eb.classList.remove('active');
+  }
+}
+
+function cancelScriptEdit() {
+  toggleScriptEditMode(false);
+}
+
+async function saveCurrentSlideScript() {
+  const sNo = scriptEditSlide || currentSlide;
+  const speaker = (document.getElementById('script-edit-speaker')?.value || '').trim();
+  const title = (document.getElementById('script-edit-title')?.value || '').trim();
+  const text = (document.getElementById('script-edit-text')?.value || '').replace(/\r\n/g, '\n');
+  const btn = document.getElementById('btn-script-save');
+  if (btn) { btn.disabled = true; btn.textContent = '저장 중…'; }
+  try {
+    const r = await fetch('/api/ppt/action', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: 'set_script',
+        deck_id: activeDeckId,
+        slide: sNo,
+        speaker,
+        title,
+        text,
+        sync_shared: activeDeckId !== 'default',
+        actor: myName || currentPresenter || '발표자',
+      })
+    });
+    const d = await r.json();
+    if (!r.ok || d.status !== 'ok') {
+      showPptToast('스크립트 저장 실패: ' + (d.message || r.status), true);
+      return;
+    }
+    if (text || speaker || title) {
+      scriptMap[String(sNo)] = { speaker, title, text };
+    } else {
+      delete scriptMap[String(sNo)];
+    }
+    if (typeof d.scripts_rev === 'number') lastScriptsRev = d.scripts_rev;
+    toggleScriptEditMode(false);
+    renderScriptPane(sNo, true);
+    showPptToast(`📜 ${sNo}번 슬라이드 스크립트 저장 완료`);
+  } catch (e) {
+    showPptToast('스크립트 저장 중 네트워크 오류', true);
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = '💾 저장'; }
+  }
+}
+
+function initScriptPane() {
+  if (isGuestCastMode) return;
+  setScriptFontSize(scriptFontSize);
+  const pane = document.getElementById('script-pane');
+  if (pane) pane.style.setProperty('--script-pane-w', scriptPaneWidth + 'px');
+  toggleScriptPane(scriptPaneOpen);
+
+  // Ctrl/Cmd + Enter 로 즉시 저장
+  const tx = document.getElementById('script-edit-text');
+  if (tx) {
+    tx.addEventListener('keydown', (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+        e.preventDefault();
+        saveCurrentSlideScript();
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        cancelScriptEdit();
+      }
+    });
+  }
+
+  // 분할선 좌우 드래그 리사이즈
+  const splitter = document.getElementById('script-splitter');
+  const ws = document.getElementById('workspace');
+  if (splitter && ws) {
+    let dragging = false;
+    splitter.addEventListener('pointerdown', (e) => {
+      dragging = true;
+      splitter.classList.add('dragging');
+      splitter.setPointerCapture(e.pointerId);
+      e.preventDefault();
+    });
+    splitter.addEventListener('pointermove', (e) => {
+      if (!dragging) return;
+      const rect = ws.getBoundingClientRect();
+      const newW = rect.right - e.clientX - 14;
+      applyScriptPaneWidth(newW);
+    });
+    const endDrag = () => {
+      if (!dragging) return;
+      dragging = false;
+      splitter.classList.remove('dragging');
+      fitSlideFrameBox();
+    };
+    splitter.addEventListener('pointerup', endDrag);
+    splitter.addEventListener('pointercancel', endDrag);
+  }
+
+  // 슬라이드 영역 크기 변화 자동 추적 (패널 토글·창 리사이즈 시 16:9 비율 및 오버레이 완벽 정렬)
+  const sp = document.getElementById('slide-pane');
+  if (sp && typeof ResizeObserver !== 'undefined') {
+    new ResizeObserver(() => fitSlideFrameBox()).observe(sp);
+  }
+}
+
 // 초기화
 audioGateInit();
+initScriptPane();
 initThumbnails();
 renderSlide(1);
 connectPptSse();
