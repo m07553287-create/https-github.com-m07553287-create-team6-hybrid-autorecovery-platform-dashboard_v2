@@ -545,6 +545,93 @@
     border-top: 1px dashed #334155;
     margin: 10px 0;
   }
+  /* 시간대별 진행 멘트(타임코드 텔레프롬프터) */
+  .sc-timer-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    background: #0f172a;
+    border: 1px solid #334155;
+    border-radius: 8px;
+    padding: 7px 10px;
+    margin-bottom: 12px;
+    font-size: 12px;
+    position: sticky;
+    top: 0;
+    z-index: 5;
+  }
+  .sc-timer-clock {
+    font-family: monospace;
+    font-variant-numeric: tabular-nums;
+    font-weight: 900;
+    color: #38bdf8;
+    font-size: 13px;
+  }
+  .sc-timer-bar.live-running {
+    border-color: #10b981;
+    background: rgba(6, 78, 59, 0.35);
+  }
+  .sc-timer-bar.live-running .sc-timer-clock {
+    color: #34d399;
+  }
+  .sc-tblock {
+    border: 1px solid #1e293b;
+    border-left: 3px solid #475569;
+    background: rgba(15, 23, 42, 0.55);
+    border-radius: 8px;
+    padding: 10px 12px;
+    margin-bottom: 10px;
+    transition: border-color 0.2s, background 0.2s, opacity 0.2s, box-shadow 0.2s;
+  }
+  .sc-tblock-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 6px;
+    font-size: 0.72em;
+    font-weight: 800;
+    color: #94a3b8;
+  }
+  .sc-tblock-badge {
+    font-family: monospace;
+    font-variant-numeric: tabular-nums;
+    background: #1e293b;
+    border: 1px solid #334155;
+    color: #7dd3fc;
+    padding: 2px 7px;
+    border-radius: 999px;
+  }
+  .sc-tblock-status {
+    font-size: 0.95em;
+    color: #64748b;
+  }
+  .sc-tblock.is-active {
+    border-color: #38bdf8;
+    border-left: 4px solid #38bdf8;
+    background: rgba(14, 165, 233, 0.16);
+    box-shadow: 0 0 0 1px rgba(56, 189, 248, 0.3), 0 6px 18px rgba(0, 0, 0, 0.35);
+  }
+  .sc-tblock.is-active .sc-tblock-badge {
+    background: #0284c7;
+    border-color: #38bdf8;
+    color: #fff;
+  }
+  .sc-tblock.is-active .sc-tblock-status {
+    color: #34d399;
+  }
+  .sc-tblock.is-past {
+    opacity: 0.42;
+    border-left-color: #10b981;
+  }
+  .sc-tblock.is-next {
+    border-color: rgba(251, 191, 36, 0.45);
+    border-left-color: #f59e0b;
+  }
+  .sc-tblock.is-next .sc-tblock-status {
+    color: #fbbf24;
+  }
   .script-empty {
     color: #64748b;
     font-size: 13.5px;
@@ -5497,16 +5584,60 @@ function escScriptHtml(str) {
     .replace(/"/g, '&quot;');
 }
 
+let scriptLocalTimerRunning = false;
+let scriptLocalTimerStartMs = 0;
+let scriptLocalTimerElapsed = 0;
+let scriptLastActiveCueIdx = -1;
+
+function parseTimeRangeHeader(firstLine) {
+  // 지원 형식: [00~17초 · 1단계], [0:00~0:17 · 1단계], [17~30초]
+  const mSec = firstLine.match(/^\[(\d{1,3})\s*[~\-]\s*(\d{1,3})\s*초(?:\s*[·|:|]\s*(.+?))?\]$/);
+  if (mSec) {
+    return { start: Number(mSec[1]), end: Number(mSec[2]), label: (mSec[3] || '').trim() };
+  }
+  const mMin = firstLine.match(/^\[(\d{1,2}):(\d{2})\s*[~\-]\s*(\d{1,2}):(\d{2})(?:\s*[·|:|]\s*(.+?))?\]$/);
+  if (mMin) {
+    return {
+      start: Number(mMin[1]) * 60 + Number(mMin[2]),
+      end: Number(mMin[3]) * 60 + Number(mMin[4]),
+      label: (mMin[5] || '').trim()
+    };
+  }
+  return null;
+}
+
 function formatScriptBodyHtml(rawText) {
   const txt = String(rawText || '').trim();
   if (!txt) return '';
   const blocks = txt.split(/\n{2,}/);
-  return blocks.map(blk => {
+  let hasTimed = false;
+  let maxEnd = 0;
+  const rendered = blocks.map((blk, bi) => {
     const trimmed = blk.trim();
     if (!trimmed) return '';
     if (/^-{3,}$/.test(trimmed)) return '<hr class="sc-hr">';
-    const lines = trimmed.split('\n').map(line => {
-      let safe = escScriptHtml(line.trim());
+    const rawLines = trimmed.split('\n').map(l => l.trim()).filter(Boolean);
+    const tInfo = rawLines.length ? parseTimeRangeHeader(rawLines[0]) : null;
+    if (tInfo) {
+      hasTimed = true;
+      if (tInfo.end > maxEnd) maxEnd = tInfo.end;
+      const bodyLines = rawLines.slice(1).map(line => {
+        let safe = escScriptHtml(line);
+        safe = safe.replace(/\*\*(.+?)\*\*/g, '<mark class="sc-em">$1</mark>');
+        return safe;
+      }).join('<br>');
+      const rangeStr = `${formatMmSs(tInfo.start)} ~ ${formatMmSs(tInfo.end)}`;
+      const titlePart = tInfo.label ? ` · ${escScriptHtml(tInfo.label)}` : '';
+      return `<div class="sc-tblock" data-tstart="${tInfo.start}" data-tend="${tInfo.end}" data-tidx="${bi}">
+        <div class="sc-tblock-head">
+          <span><span class="sc-tblock-badge">${rangeStr}</span>${titlePart}</span>
+          <span class="sc-tblock-status">대기</span>
+        </div>
+        <div class="sc-tblock-body">${bodyLines}</div>
+      </div>`;
+    }
+    const lines = rawLines.map(line => {
+      let safe = escScriptHtml(line);
       safe = safe.replace(/\*\*(.+?)\*\*/g, '<mark class="sc-em">$1</mark>');
       return safe;
     }).join('<br>');
@@ -5515,6 +5646,138 @@ function formatScriptBodyHtml(rawText) {
     }
     return `<p class="sc-p">${lines}</p>`;
   }).join('');
+
+  if (!hasTimed) return rendered;
+  const totalSec = maxEnd || 60;
+  const timerBar = `<div class="sc-timer-bar" id="sc-timer-bar" data-total="${totalSec}">
+    <span class="sc-timer-clock" id="sc-timer-clock">⏱ 00:00 / ${formatMmSs(totalSec)} · 대기</span>
+    <div style="display:inline-flex; gap:4px;">
+      <button type="button" class="sc-btn" id="sc-local-timer-btn" onclick="toggleScriptLocalTimer()" title="시연을 켜지 않아도 시간대별 멘트 하이라이트를 맞춰 연습할 수 있습니다">▶ 연습 타이머</button>
+      <button type="button" class="sc-btn" onclick="resetScriptLocalTimer()" title="연습 타이머 00:00 초기화">↺</button>
+    </div>
+  </div>`;
+  return timerBar + rendered;
+}
+
+function toggleScriptLocalTimer() {
+  if (scriptLocalTimerRunning) {
+    scriptLocalTimerElapsed = (Date.now() - scriptLocalTimerStartMs) / 1000;
+    scriptLocalTimerRunning = false;
+  } else {
+    scriptLocalTimerStartMs = Date.now() - scriptLocalTimerElapsed * 1000;
+    scriptLocalTimerRunning = true;
+  }
+  updateTimedScriptHighlight();
+}
+
+function resetScriptLocalTimer() {
+  scriptLocalTimerRunning = false;
+  scriptLocalTimerElapsed = 0;
+  scriptLastActiveCueIdx = -1;
+  updateTimedScriptHighlight();
+}
+
+function getTimedScriptSourceSec() {
+  // 1순위: 현재 슬라이드의 웹 시연(os_demo 등) 실시간 경과 시간
+  const st = webStatus || {};
+  const webFresh = st.at && (estServerNow() - st.at) < 6 && Number(st.slide) === Number(currentSlide);
+  if (webFresh && (st.phase === 'running' || st.phase === 'done')) {
+    const base = Number(st.elapsed || 0);
+    const drift = st.phase === 'running' ? Math.max(0, Math.min(2.0, estServerNow() - Number(st.at || 0))) : 0;
+    return { sec: base + drift, running: st.phase === 'running', done: st.phase === 'done', source: 'web' };
+  }
+  // 2순위: 현재 슬라이드의 YouTube 플레이어 실시간 경과 시간
+  const ytCtx = (typeof getCurrentYouTubeContext === 'function') ? getCurrentYouTubeContext() : null;
+  if (ytCtx && ytCtx.entry && ytCtx.entry.ready && ytCtx.entry.player) {
+    try {
+      const yst = ytCtx.entry.player.getPlayerState();
+      const ycur = Number(ytCtx.entry.player.getCurrentTime() || 0);
+      if (yst === window.YT?.PlayerState?.PLAYING || ycur > 0.2) {
+        return { sec: ycur, running: yst === window.YT?.PlayerState?.PLAYING, done: yst === window.YT?.PlayerState?.ENDED, source: 'youtube' };
+      }
+    } catch (e) {}
+  }
+  // 3순위: 연습용 로컬 타이머
+  if (scriptLocalTimerRunning || scriptLocalTimerElapsed > 0) {
+    const sec = scriptLocalTimerRunning ? ((Date.now() - scriptLocalTimerStartMs) / 1000) : scriptLocalTimerElapsed;
+    return { sec, running: scriptLocalTimerRunning, done: false, source: 'local' };
+  }
+  return { sec: -1, running: false, done: false, source: 'idle' };
+}
+
+function updateTimedScriptHighlight() {
+  if (isGuestCastMode || scriptEditActive) return;
+  const bar = document.getElementById('sc-timer-bar');
+  if (!bar) return;
+  const readEl = document.getElementById('script-read-view');
+  if (!readEl) return;
+  const totalSec = Number(bar.dataset.total || 60);
+  const info = getTimedScriptSourceSec();
+  if (info.source === 'local' && info.running && info.sec >= totalSec) {
+    scriptLocalTimerElapsed = totalSec;
+    scriptLocalTimerRunning = false;
+    info.sec = totalSec;
+    info.running = false;
+    info.done = true;
+  }
+
+  const clockEl = document.getElementById('sc-timer-clock');
+  const btnEl = document.getElementById('sc-local-timer-btn');
+  bar.classList.toggle('live-running', info.running);
+  if (btnEl) {
+    btnEl.style.display = (info.source === 'web' || info.source === 'youtube') ? 'none' : 'inline-block';
+    btnEl.textContent = scriptLocalTimerRunning ? '⏸ 일시정지' : '▶ 연습 타이머';
+  }
+  if (clockEl) {
+    const shownSec = Math.max(0, info.sec);
+    const tag = info.source === 'web'
+      ? (info.running ? '시연 진행 중' : '시연 완료')
+      : info.source === 'youtube'
+        ? (info.running ? '영상 재생 중' : '영상 정지')
+        : info.source === 'local'
+          ? (info.running ? '연습 진행 중' : (info.done ? '연습 완료' : '일시정지'))
+          : '시연 대기';
+    clockEl.textContent = `⏱ ${formatMmSs(shownSec)} / ${formatMmSs(totalSec)} · ${tag}`;
+  }
+
+  const blocks = [...readEl.querySelectorAll('.sc-tblock')];
+  let activeIdx = -1;
+  blocks.forEach((el, i) => {
+    const s = Number(el.dataset.tstart || 0);
+    const e = Number(el.dataset.tend || 0);
+    const stEl = el.querySelector('.sc-tblock-status');
+    el.classList.remove('is-active', 'is-past', 'is-next');
+    if (info.sec < 0) {
+      if (stEl) stEl.textContent = `${s}~${e}초`;
+      return;
+    }
+    if (info.sec >= s && info.sec < e) {
+      el.classList.add('is-active');
+      activeIdx = i;
+      const left = Math.max(0, Math.ceil(e - info.sec));
+      if (stEl) stEl.textContent = `🎤 지금 말하기 (남은 ${left}초)`;
+    } else if (info.sec >= e) {
+      el.classList.add('is-past');
+      if (stEl) stEl.textContent = '✓ 완료';
+    } else {
+      const wait = Math.max(1, Math.ceil(s - info.sec));
+      if (activeIdx === i - 1 || (activeIdx === -1 && i === 0)) {
+        el.classList.add('is-next');
+        if (stEl) stEl.textContent = `▶ ${wait}초 뒤`;
+      } else {
+        if (stEl) stEl.textContent = `${s}초 시작`;
+      }
+    }
+  });
+
+  if (activeIdx >= 0 && activeIdx !== scriptLastActiveCueIdx) {
+    scriptLastActiveCueIdx = activeIdx;
+    const target = blocks[activeIdx];
+    if (target) {
+      const top = Math.max(0, target.offsetTop - 56);
+      try { readEl.scrollTo({ top, behavior: 'smooth' }); } catch (e) { readEl.scrollTop = top; }
+    }
+  }
 }
 
 function setScriptFontSize(val) {
@@ -5858,7 +6121,13 @@ function renderScriptPane(idx, keepScroll = false) {
         </div>
       `;
     }
-    if (!keepScroll) readEl.scrollTop = 0;
+    if (!keepScroll) {
+      readEl.scrollTop = 0;
+      scriptLocalTimerRunning = false;
+      scriptLocalTimerElapsed = 0;
+      scriptLastActiveCueIdx = -1;
+    }
+    updateTimedScriptHighlight();
   }
 
   // 글자수 · 예상 발화 시간 (한국어 발표 기준 분당 약 320자)
@@ -6055,6 +6324,8 @@ function initScriptPane() {
   if (sp && typeof ResizeObserver !== 'undefined') {
     new ResizeObserver(() => fitSlideFrameBox()).observe(sp);
   }
+  // 시간대별 진행 멘트(os_demo·YouTube·연습 타이머) 250ms 주기 자동 하이라이트
+  setInterval(updateTimedScriptHighlight, 250);
 }
 
 // =========================================================================
