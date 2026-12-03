@@ -77,6 +77,12 @@
     border-color: #f59e0b;
     animation: none;
   }
+  .live-pill.live-wait {
+    background: #b45309;
+    color: #fef3c7;
+    border-color: #fbbf24;
+    animation: blink 1s infinite;
+  }
   @keyframes blink { 0%, 100% { opacity: 1; } 50% { opacity: 0.4; } }
 
   .presenter-badge {
@@ -1236,7 +1242,7 @@
       <a class="nav-btn" href="/" style="text-decoration:none; padding:6px 9px;" title="FIGTEAM 관제 포털로 돌아가기">← 포털</a>
       <div class="room-title">
         <span>📊 라이브 PPT</span>
-        <span class="live-pill" id="live-pill" onclick="toggleSyncMode()" title="클릭하여 LIVE ON(전체 연동) ↔ LIVE OFF(개별 탐색·파트별 스크립트 수정) 전환">LIVE ON</span>
+        <span class="live-pill live-off" id="live-pill" onclick="toggleSyncMode()" title="클릭하여 LIVE ON(참여자 로딩 대기 후 전체 연동) ↔ LIVE OFF(개별 탐색·파트별 스크립트 수정) 전환">LIVE OFF</span>
       </div>
       <!-- 자료 선택 & 업로드 버튼 -->
       <button class="nav-btn" id="deck-selector-btn" onclick="openDeckModal()" style="background:#0f766e; border-color:#14b8a6; color:#fff;" title="발표할 자료를 선택하거나 전환합니다">📁 <span id="current-deck-label">자료: 기본 시연 덱</span> ▾</button>
@@ -1262,7 +1268,7 @@
       <button type="button" class="nav-btn" id="preload-status-badge" onclick="openReadinessModal()" style="font-size:11px; padding:5px 9px; font-weight:800; white-space:nowrap; display:none;" title="클릭하여 공유화면(ZEP)·참가자별 PPT 전체 통합 동기화 현황 확인"></button>
       <button type="button" class="nav-btn primary" id="btn-force-sync-top" onclick="triggerUnifiedForceSync(false)" style="font-size:11px; padding:5px 9px; font-weight:800; white-space:nowrap;" title="현재 PPT의 모든 슬라이드·영상·화면을 공유화면(ZEP)과 전 참가자에게 즉시 강제 통합 동기화합니다">🔄 강제 통합 동기화</button>
       <span id="part-count-badge" style="font-size:11px; color:#94a3b8; font-weight:700; white-space:nowrap; cursor:pointer;" onclick="openReadinessModal()" title="현재 라이브 접속자 및 PPT 전체 동기화 현황 보기">👥 1명</span>
-      <button id="sync-mode-btn" class="sync-badge sync-on" onclick="toggleSyncMode()" title="LIVE OFF 로 끄면 라이브 화면에 영향 없이 팀원별 파트 스크립트를 자유롭게 탐색·수정할 수 있습니다">LIVE: ON (전체 연동) 🟢</button>
+      <button id="sync-mode-btn" class="sync-badge sync-off" onclick="toggleSyncMode()" title="기본은 LIVE OFF(개별·편집)입니다. LIVE ON 을 누르면 참여자 로딩 완료를 기다린 뒤 전체 연동됩니다">LIVE: OFF (개별·편집) 🔴</button>
       <button id="laser-btn" class="laser-btn" onclick="toggleLaser()">🔴 레이저</button>
       <button type="button" id="btn-script-toggle" class="nav-btn" onclick="toggleScriptPane()" style="background:#0f3a4a; border-color:#38bdf8; color:#e0f2fe; font-size:11.5px; padding:6px 9px;" title="슬라이드 옆 발표 스크립트 패널 열기/숨기기 (S)">📜 스크립트</button>
       <button class="nav-btn" onclick="copyZepCastUrl()" style="background:#4c1d95; border-color:#7c3aed; color:#e9d5ff; font-size:11.5px; padding:6px 9px;" title="ZEP 임베드/화면공유용 수신 전용 URL(?view=zep)을 복사합니다">🔗 ZEP 링크</button>
@@ -1395,6 +1401,27 @@
     <div class="ag-title" id="audio-gate-title">클릭해서 입장 (소리 켜기)</div>
     <div class="ag-sub" id="audio-gate-sub">브라우저는 화면을 한 번 클릭하기 전에는 영상 소리를 막습니다.<br>한 번만 누르면 진행자가 재생하는 영상이 소리와 함께 함께 재생됩니다.</div>
     <div class="ag-btn">▶ 입장하기</div>
+  </div>
+</div>
+
+<!-- LIVE ON 전환 시 참여자 로딩 대기 모달 -->
+<div class="modal-overlay" id="live-wait-modal" onclick="if(event.target===this)cancelLiveWait()">
+  <div class="modal-card modal-lg">
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+      <div class="modal-title" style="margin:0; color:#fbbf24;">⏳ LIVE ON 대기 중 — 참여자 로딩을 기다리는 중입니다</div>
+      <button type="button" class="nav-btn" onclick="cancelLiveWait()" style="padding:4px 8px;">✕</button>
+    </div>
+    <div id="live-wait-summary" style="background:#020617; border:1px solid #334155; border-radius:8px; padding:10px 12px; margin-bottom:12px; font-size:12.5px; color:#e2e8f0;">
+      접속한 참여자와 공유화면(ZEP)의 슬라이드·영상 로딩 상태를 확인하고 있습니다…
+    </div>
+    <div id="live-wait-list" style="max-height:300px; overflow-y:auto; display:flex; flex-direction:column; gap:7px;"></div>
+    <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-top:14px; border-top:1px solid #1e293b; padding-top:12px;">
+      <button type="button" class="nav-btn" onclick="triggerUnifiedForceSync(false)" style="font-size:11.5px;">🔄 전원 다시 받기 요청</button>
+      <div style="display:flex; gap:6px; flex-wrap:wrap;">
+        <button type="button" class="nav-btn" onclick="cancelLiveWait()" style="font-size:11.5px;">취소 (LIVE OFF 유지)</button>
+        <button type="button" class="nav-btn special" onclick="finishLiveOnNow(true)" style="font-size:11.5px;">⚡ 기다리지 않고 바로 LIVE ON</button>
+      </div>
+    </div>
   </div>
 </div>
 
@@ -1630,7 +1657,8 @@ let activeDeckVersion = 0;
 let activeAspectRatio = 16 / 9;
 let customSlides = [];
 let deckMedia = [];
-let isSyncOn = true;
+let isSyncOn = isGuestCastMode; // 기본은 LIVE OFF (ZEP 수신창 ?view=zep 만 자동 LIVE ON)
+let liveWaitActive = false;
 let isLaserActive = false;
 let myName = localStorage.getItem('figteam_ppt_name') || '';
 let clientId = sessionStorage.getItem('figteam_ppt_cid') || ('c_' + Math.random().toString(36).slice(2, 10));
@@ -4264,36 +4292,196 @@ setInterval(() => {
   }
 }, 1000);
 
-// 동기화 모드 토글 (LIVE ON: 전체 연동 · 읽기 전용 / LIVE OFF: 개별 탐색 · 파트별 스크립트 수정)
-function toggleSyncMode(forceOn) {
-  isSyncOn = (typeof forceOn === 'boolean') ? forceOn : !isSyncOn;
+// 동기화 모드 UI 반영 (LIVE ON / LIVE 대기 / LIVE OFF)
+function applySyncModeUi() {
   const btn = document.getElementById('sync-mode-btn');
   const pill = document.getElementById('live-pill');
-  document.body.classList.toggle('live-off-mode', !isSyncOn);
-  if (isSyncOn) {
+  document.body.classList.toggle('live-off-mode', !isSyncOn && !isGuestCastMode);
+  if (liveWaitActive && !isSyncOn) {
+    if (btn) {
+      btn.className = "sync-badge sync-off";
+      btn.innerText = "LIVE: 로딩 대기 중… ⏳";
+    }
+    if (pill) {
+      pill.classList.remove('live-off');
+      pill.classList.add('live-wait');
+      pill.innerText = "WAIT";
+    }
+  } else if (isSyncOn) {
     if (btn) {
       btn.className = "sync-badge sync-on";
       btn.innerText = "LIVE: ON (전체 연동) 🟢";
     }
     if (pill) {
-      pill.classList.remove('live-off');
+      pill.classList.remove('live-off', 'live-wait');
       pill.innerText = "LIVE ON";
     }
-    if (scriptEditActive) toggleScriptEditMode(false);
-    updateScriptEditAvailability();
-    goToSlide(lastServerSlide, false);
-    showPptToast('🟢 LIVE ON — 실시간 발표 화면과 다시 연동되었습니다.');
   } else {
     if (btn) {
       btn.className = "sync-badge sync-off";
       btn.innerText = "LIVE: OFF (개별·편집) 🔴";
     }
     if (pill) {
+      pill.classList.remove('live-wait');
       pill.classList.add('live-off');
       pill.innerText = "LIVE OFF";
     }
-    if (!isGuestCastMode && !scriptPaneOpen) toggleScriptPane(true);
-    updateScriptEditAvailability();
+  }
+  if (typeof updateScriptEditAvailability === 'function') updateScriptEditAvailability();
+}
+
+function isMyClientFullyLoaded() {
+  const s = getMySlideReadiness();
+  const v = getMyVideoReadiness();
+  const sOk = (s.stotal === 0) || (s.sready >= s.stotal && s.spct >= 100);
+  const vOk = (v.vtotal === 0) || (v.vready >= v.vtotal && v.vpct >= 100);
+  return sOk && vOk;
+}
+
+function isAllParticipantsLoaded(rs) {
+  if (!isMyClientFullyLoaded()) return false;
+  if (!rs || !rs.total_clients) return false;
+  return Number(rs.ready_clients || 0) >= Number(rs.total_clients || 0);
+}
+
+function renderLiveWaitModal() {
+  const sumEl = document.getElementById('live-wait-summary');
+  const listEl = document.getElementById('live-wait-list');
+  if (!sumEl || !listEl) return;
+  const rs = lastReadinessSummary || {};
+  const parts = Array.isArray(rs.participants) ? rs.participants : [];
+  const total = Number(rs.total_clients || parts.length || 1);
+  const ready = Number(rs.ready_clients || 0);
+  const mineS = getMySlideReadiness();
+  const mineV = getMyVideoReadiness();
+  const minePct = (mineS.stotal > 0 && mineV.vtotal > 0)
+    ? Math.round(mineS.spct * 0.5 + mineV.vpct * 0.5)
+    : (mineS.stotal > 0 ? mineS.spct : mineV.vpct);
+  const avgPct = parts.length
+    ? Math.round(parts.reduce((acc, p) => acc + Number(p.all_pct !== undefined ? p.all_pct : (p.vpct || 0)), 0) / parts.length)
+    : minePct;
+  sumEl.innerHTML = `
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px; gap:8px;">
+      <span>👥 참여자 준비 완료: <b style="color:${ready >= total && total > 0 ? '#34d399' : '#fbbf24'};">${ready} / ${total}명</b> · 내 화면 <b>${minePct}%</b></span>
+      <span style="font-size:11.5px; color:#94a3b8;">전원 100% 도달 시 자동 LIVE ON</span>
+    </div>
+    <div style="height:7px; background:#0f172a; border-radius:999px; overflow:hidden;">
+      <div style="height:100%; width:${Math.max(0, Math.min(100, avgPct))}%; background:${ready >= total && isMyClientFullyLoaded() ? '#10b981' : '#f59e0b'}; transition:width 0.25s ease;"></div>
+    </div>
+  `;
+  if (!parts.length) {
+    listEl.innerHTML = '<div style="color:#94a3b8; font-size:12.5px; padding:14px; text-align:center;">참여자 로딩 상태를 불러오는 중입니다…</div>';
+    return;
+  }
+  listEl.innerHTML = parts.map(p => {
+    const isMe = (p.cid === clientId);
+    const roleTag = p.role === 'zep'
+      ? '<span style="background:rgba(139,92,246,0.22); color:#c4b5fd; border:1px solid rgba(139,92,246,0.5); padding:1px 6px; border-radius:4px; font-size:10.5px; font-weight:800;">📺 ZEP공유창</span>'
+      : p.role === 'presenter'
+        ? '<span style="background:rgba(16,185,129,0.2); color:#34d399; border:1px solid rgba(16,185,129,0.45); padding:1px 6px; border-radius:4px; font-size:10.5px; font-weight:800;">🎤 진행자</span>'
+        : '<span style="background:rgba(56,189,248,0.16); color:#7dd3fc; border:1px solid rgba(56,189,248,0.4); padding:1px 6px; border-radius:4px; font-size:10.5px; font-weight:800;">👤 시청자</span>';
+    const done = Boolean(p.synced);
+    const barPct = Number(p.all_pct !== undefined ? p.all_pct : (p.vpct || 0));
+    const barColor = done ? '#10b981' : (p.vstatus === 'error' ? '#ef4444' : '#f59e0b');
+    const sText = (p.stotal || 0) > 0 ? `🖼 ${p.sready || 0}/${p.stotal}` : '';
+    const vText = (p.vtotal || 0) > 0 ? `🎬 ${p.vready || 0}/${p.vtotal}` : '';
+    const detailTxt = [sText, vText].filter(Boolean).join(' · ') || '준비 중';
+    const stText = done ? `✅ ${detailTxt} (100%)` : `⏳ ${detailTxt} (${barPct}%)`;
+    return `
+      <div style="background:#1e293b; border:1px solid ${done ? 'rgba(16,185,129,0.4)' : '#334155'}; border-radius:8px; padding:8px 12px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:5px; gap:8px;">
+          <div style="display:flex; align-items:center; gap:7px; font-size:12.5px; font-weight:700; color:#f1f5f9;">
+            ${roleTag}
+            <span>${p.name || '참가자'}${isMe ? ' <span style="color:#38bdf8; font-size:11px;">(나)</span>' : ''}</span>
+          </div>
+          <div style="font-size:11.5px; font-weight:800; color:${barColor};">${stText}</div>
+        </div>
+        <div style="height:6px; background:#0f172a; border-radius:999px; overflow:hidden;">
+          <div style="height:100%; width:${Math.max(0, Math.min(100, barPct))}%; background:${barColor}; transition:width 0.25s ease;"></div>
+        </div>
+      </div>
+    `;
+  }).join('');
+}
+
+function finishLiveOnNow(forced = false) {
+  liveWaitActive = false;
+  isSyncOn = true;
+  const modal = document.getElementById('live-wait-modal');
+  if (modal) modal.style.display = 'none';
+  if (scriptEditActive) toggleScriptEditMode(false);
+  applySyncModeUi();
+  goToSlide(lastServerSlide, false);
+  const rs = lastReadinessSummary || {};
+  const cntStr = rs.total_clients ? ` (${rs.ready_clients || 0}/${rs.total_clients}명)` : '';
+  showPptToast(forced
+    ? `⚡ LIVE ON 시작${cntStr} — 실시간 발표 화면과 연동되었습니다.`
+    : `🟢 전원 로딩 완료${cntStr} — LIVE ON 연동이 시작되었습니다.`);
+}
+
+function cancelLiveWait() {
+  liveWaitActive = false;
+  isSyncOn = false;
+  const modal = document.getElementById('live-wait-modal');
+  if (modal) modal.style.display = 'none';
+  applySyncModeUi();
+  renderScriptPane(currentSlide, true);
+  showPptToast('🔴 LIVE OFF 모드를 유지합니다.');
+}
+
+function checkLiveWaitProgress() {
+  if (!liveWaitActive || isSyncOn) return;
+  if (isAllParticipantsLoaded(lastReadinessSummary)) {
+    finishLiveOnNow(false);
+    return;
+  }
+  const modal = document.getElementById('live-wait-modal');
+  if (modal) modal.style.display = 'flex';
+  renderLiveWaitModal();
+}
+
+function startLiveOnWait() {
+  if (isGuestCastMode) {
+    isSyncOn = true;
+    applySyncModeUi();
+    return;
+  }
+  if (scriptEditActive) toggleScriptEditMode(false);
+  liveWaitActive = true;
+  applySyncModeUi();
+  // 내 화면 로딩이 아직 끝나지 않았다면 즉시 백그라운드 다운로드 가동
+  if (!isMyClientFullyLoaded() && activeDeckType === 'custom') {
+    runUnifiedForceSync(false);
+  }
+  // 최신 참여자 상태 즉시 조회 후 전원 100%면 바로 LIVE ON, 아니면 대기 모달 표시
+  if (isAllParticipantsLoaded(lastReadinessSummary)) {
+    finishLiveOnNow(false);
+    return;
+  }
+  const modal = document.getElementById('live-wait-modal');
+  if (modal) modal.style.display = 'flex';
+  renderLiveWaitModal();
+  pollPptState(true);
+}
+
+// 동기화 모드 토글 (기본 LIVE OFF: 개별 탐색·파트별 편집 / LIVE ON: 참여자 로딩 완료 대기 후 전체 연동)
+function toggleSyncMode(forceOn) {
+  if (isGuestCastMode) return;
+  if (liveWaitActive && forceOn !== true) {
+    cancelLiveWait();
+    return;
+  }
+  const wantOn = (typeof forceOn === 'boolean') ? forceOn : !isSyncOn;
+  if (wantOn) {
+    if (isSyncOn) return;
+    startLiveOnWait();
+  } else {
+    liveWaitActive = false;
+    isSyncOn = false;
+    const modal = document.getElementById('live-wait-modal');
+    if (modal) modal.style.display = 'none';
+    applySyncModeUi();
+    if (!scriptPaneOpen) toggleScriptPane(true);
     renderScriptPane(currentSlide, true);
     showPptToast('🔴 LIVE OFF — 라이브 화면에 영향 없이 각 파트별 스크립트를 자유롭게 탐색·수정할 수 있습니다.');
   }
@@ -4383,7 +4571,8 @@ window.addEventListener('keydown', (e) => {
   } else if (e.key === 'l' || e.key === 'L') {
     toggleLaser();
   } else if (e.key === 'Escape') {
-    if (isZepMode) toggleZepMode();
+    if (liveWaitActive) cancelLiveWait();
+    else if (isZepMode) toggleZepMode();
   }
 });
 
@@ -4442,6 +4631,7 @@ async function pollPptState(forceFromSync = false) {
     if (d.readiness_summary) {
       lastReadinessSummary = d.readiness_summary;
       updatePreloadBadge();
+      if (liveWaitActive) checkLiveWaitProgress();
     }
 
     // 2. 덱(프레젠테이션) 변경 또는 재변환/강제동기화(version 변경) 감지 시 즉시 전체 교체 + 슬라이드·MP4 강제 통합 다운로드
@@ -4450,6 +4640,7 @@ async function pollPptState(forceFromSync = false) {
     const cdnSwitched = (!deckChanged && d.slides && d.media && activeCdnPublished && customSlides.length && customSlides[0] !== d.slides[0]);
     if (deckChanged || cdnSwitched) {
       const wasSameDeck = (d.active_deck_id === activeDeckId);
+      const wasInitialAttach = (activeDeckId === 'default');
       activeDeckId = d.active_deck_id;
       activeDeckVersion = srvVer;
       activeDeckName = d.active_deck_name || '프레젠테이션';
@@ -4466,7 +4657,10 @@ async function pollPptState(forceFromSync = false) {
         clearVideoPreloadPool();
         clearSlideBlobPool();
         initThumbnails();
-        renderSlide(d.current_slide || 1);
+        const targetSlide = (isSyncOn || isGuestCastMode)
+          ? (d.current_slide || 1)
+          : (wasInitialAttach ? 1 : Math.min(currentSlide, totalSlides));
+        renderSlide(targetSlide);
         runUnifiedForceSync(wasSameDeck);
       } else {
         // CDN 승격 완료 시 최신 CDN URL로 조용히 전체 슬라이드·영상 갱신
@@ -4487,7 +4681,7 @@ async function pollPptState(forceFromSync = false) {
         }
         if (!deckChanged) {
           initThumbnails();
-          renderSlide(d.current_slide || currentSlide);
+          renderSlide((isSyncOn || isGuestCastMode) ? (d.current_slide || currentSlide) : currentSlide);
           runUnifiedForceSync(true);
         }
       }
@@ -4978,6 +5172,7 @@ function initScriptPane() {
   setScriptFontSize(scriptFontSize);
   const pane = document.getElementById('script-pane');
   if (pane) pane.style.setProperty('--script-pane-w', scriptPaneWidth + 'px');
+  applySyncModeUi();
   toggleScriptPane(scriptPaneOpen);
 
   // Ctrl/Cmd + Enter 로 즉시 저장
