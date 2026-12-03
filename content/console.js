@@ -2330,7 +2330,7 @@
     };
 
     const OS = { running: false, t0: 0, timers: [], tick: null, poll: null, step: -1, caption: true, status: null,
-      voice: localStorage.getItem('fig.osdemo.voice') !== 'off', clips: [], cur: null };
+      voice: localStorage.getItem('fig.osdemo.voice') !== 'off', clips: [], cur: null, vol: 1 };
 
     // ----- 음성 (미리 만든 파일을 자막 타이머와 같은 시계로 재생) -----
     function osVoiceLoad() {
@@ -2346,7 +2346,7 @@
       if (!OS.voice) return;
       const a = OS.clips[i]; if (!a) return;
       osVoiceStop();
-      OS.cur = a; a.currentTime = 0;
+      OS.cur = a; a.currentTime = 0; a.volume = OS.vol;
       const p = a.play(); if (p && p.catch) p.catch(() => { OS.audioBlocked = true; });
     }
     function osToggleVoice() {
@@ -2575,6 +2575,13 @@
     window.osDemoBridge = {
       start() { if (!osIsMode()) return false; if (!OS.running) osStart(); return true; },
       reset() { if (!osIsMode()) return false; osReset(); return true; },
+      // /ppt 진행자 음량 조절 (0~1) — 지금 나오는 음성에도 바로 적용
+      setVolume(v) {
+        OS.vol = Math.max(0, Math.min(1, Number(v)));
+        if (!isFinite(OS.vol)) OS.vol = 1;
+        if (OS.cur) OS.cur.volume = OS.vol;
+        return OS.vol;
+      },
       status() {
         const sc = osSc();
         const ready = sc.slots.filter(id => CS.slots.some(s => s.t && s.t.target === id && s.t.ws && s.t.ws.readyState === 1)).length;
@@ -2585,7 +2592,8 @@
           total: sc.total,
           step: st ? (OS.step + 1) + '. ' + st.name : '',
           terms_ready: ready, terms_total: sc.slots.length,
-          audio: !OS.voice ? 'off' : (OS.audioBlocked ? 'blocked' : 'ok')
+          audio: !OS.voice ? 'off' : (OS.audioBlocked ? 'blocked' : 'ok'),
+          volume: Math.round(OS.vol * 100)
         };
       }
     };

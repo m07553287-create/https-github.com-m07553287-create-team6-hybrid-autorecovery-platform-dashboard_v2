@@ -841,6 +841,7 @@ def web_sync_fields_locked() -> dict:
         "web_clips": web_clip_urls(),
         "web_cmd": ppt_state.get("web_cmd") or {},
         "web_status": ppt_state.get("web_status") or {},
+        "web_volume": int(ppt_state.get("web_volume", 100)),
     }
 
 
@@ -2470,8 +2471,19 @@ class PptHandler(BaseHTTPRequestHandler):
                             save_state_locked()
                         else:
                             cmd = str(data.get("cmd") or "")
-                            if cmd not in ("start", "reset"):
-                                self.send_json({"status": "error", "message": "cmd 는 start / reset"}, status=400)
+                            if cmd not in ("start", "reset", "volume"):
+                                self.send_json({"status": "error", "message": "cmd 는 start / reset / volume"}, status=400)
+                                return
+                            if cmd == "volume":
+                                # 음량은 명령 번호를 올리지 않는다(송출 화면이 시작·초기화를 다시 실행하지 않도록) — 값만 전달
+                                try:
+                                    ppt_state["web_volume"] = max(0, min(100, int(float(data.get("value")))))
+                                except (TypeError, ValueError):
+                                    self.send_json({"status": "error", "message": "value 는 0~100"}, status=400)
+                                    return
+                                ppt_state["last_updated"] = time.time()
+                                notify_state_change_locked()
+                                self.send_json({"status": "ok", "web_volume": ppt_state["web_volume"]})
                                 return
                             prev = ppt_state.get("web_cmd") or {}
                             ppt_state["web_cmd"] = {
@@ -2497,6 +2509,7 @@ class PptHandler(BaseHTTPRequestHandler):
                             "terms_total": max(0, min(16, int(st.get("terms_total") or 0))),
                             "audio": str(st.get("audio") or "")[:12],
                             "msg": str(st.get("msg") or "")[:120],
+                            "volume": max(0, min(100, int(float(st.get("volume") if st.get("volume") is not None else 100)))),
                         }
                         changed = any(new[k] != prev.get(k) for k in new if k != "elapsed") or abs(new["elapsed"] - float(prev.get("elapsed") or 0)) >= 1.0
                         new["at"] = time.time()

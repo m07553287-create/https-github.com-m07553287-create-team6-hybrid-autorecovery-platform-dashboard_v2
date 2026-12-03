@@ -395,6 +395,7 @@
   .ppt-web-layer.show { visibility: visible; pointer-events: auto; }
   .ppt-web-layer { overflow: hidden; }
   .ppt-web-layer iframe { width: 100%; height: 100%; border: 0; display: block; }
+  .ppt-web-layer.web-fs { position: fixed !important; z-index: 1500 !important; background: #000; }
   .slide-web-ph { position: absolute; z-index: 5; background: #0d1626; border: 2px dashed #19b8c4; border-radius: 8px;
     display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; color: #7fe3ea; text-align: center; }
   .slide-web-ph span { font-size: clamp(14px, 2.2vw, 30px); font-weight: 800; }
@@ -2673,7 +2674,9 @@ function mountYouTubePlayer(m) {
 // iframe 은 덱에 임베드가 있으면 미리 로드해 둔다(터미널 연결 대기 시간 제거). 같은 사이트 경로만 허용(서버 검증).
 // 대상: ① PPTX 도형 안 'WEP_CLIP01' 문구 → 그 도형 영역(web_slots, 주소는 web_clips) ② 🖥 웹 시연 버튼 수동 연결(슬라이드 전체)
 let webEmbedMap = {}, webSlots = [], webClips = {}, webStatus = {}, lastWebCmdId = -1;
-let castGuestG = '';   // 송출 화면 전용 게스트 링크 값 — /term 시연을 로그인 없이 연다
+let castGuestG = '';
+let webVolume = 100;     // 진행자가 정한 웹 시연 음량 (0~100)
+let webFs = false;       // 송출 화면: 웹 시연을 창 전체로   // 송출 화면 전용 게스트 링크 값 — /term 시연을 로그인 없이 연다
 const WEB_FULL_BOX = { left: 0, top: 0, width: 100, height: 100 };
 function webEmbedFor(idx) {
   const manual = webEmbedMap[String(idx)];
@@ -2742,6 +2745,7 @@ function webSyncLayer() {
     layer.appendChild(f);
   }
   const on = !!webEmbedFor(currentSlide);
+  if (!on) webFs = false;
   if (layer.classList.contains('show') && !on) {
     // 시연 장을 떠나면 진행 중인 시연·음성을 멈추고 처음 상태로 돌려 둔다
     const b = webBridge(); if (b) { try { b.reset(); } catch (e) {} }
@@ -2762,9 +2766,11 @@ function webPositionLayer() {
   const stage = document.getElementById('slide-media-stage');
   const st = stage ? stage.getBoundingClientRect() : fr;
   const b = e.box || WEB_FULL_BOX;
-  const W = st.width * b.width / 100, H = st.height * b.height / 100;
-  layer.style.left = (st.left - fr.left + st.width * b.left / 100) + 'px';
-  layer.style.top = (st.top - fr.top + st.height * b.top / 100) + 'px';
+  const full = webFs && !!webEmbedFor(currentSlide);
+  layer.classList.toggle('web-fs', full);
+  const W = full ? window.innerWidth : st.width * b.width / 100, H = full ? window.innerHeight : st.height * b.height / 100;
+  layer.style.left = full ? '0px' : (st.left - fr.left + st.width * b.left / 100) + 'px';
+  layer.style.top = full ? '0px' : (st.top - fr.top + st.height * b.top / 100) + 'px';
   layer.style.width = W + 'px';
   layer.style.height = H + 'px';
   const k = Math.max(0.05, Math.min(W / 1920, H / 1080));
@@ -2790,6 +2796,27 @@ function webDecorateStage() {
   stage.appendChild(ph);
 }
 
+// 송출 화면: 웹 시연 창 전체 전환 (시작 명령·재생 중·완료 상태에서 켜고, 처음부터·장 이동 시 끔)
+function webSetFs(on) {
+  if (!isGuestCastMode || webFs === !!on) return;
+  webFs = !!on;
+  if (webFs) tryBrowserFullscreen();
+  webPositionLayer();
+}
+// 송출 화면: 진행자 음량을 시연 페이지에 적용 (페이지가 늦게 준비돼도 매초 맞춘다)
+function webApplyVolume() {
+  const b = webBridge();
+  if (!b || typeof b.setVolume !== 'function') return;
+  if (b._pptVol === webVolume) return;
+  try { b.setVolume(webVolume / 100); b._pptVol = webVolume; } catch (e) {}
+}
+function webSetVolume(v) {
+  webVolume = Math.max(0, Math.min(100, Number(v) || 0));
+  const lab = document.getElementById('wp-vol-val'); if (lab) lab.textContent = webVolume + '%';
+  clearTimeout(webSetVolume._t);
+  webSetVolume._t = setTimeout(() => webAction({ action: 'web_cmd', cmd: 'volume', value: webVolume }), 120);
+}
+
 // 송출 화면: 1초마다 시연 상태를 서버에 보고 (서버는 바뀐 경우만 전원에게 푸시)
 function webReportStatus() {
   if (!isGuestCastMode || !webEmbedFor(currentSlide)) return;
@@ -2797,6 +2824,8 @@ function webReportStatus() {
   let st;
   try { st = b ? b.status() : null; } catch (e) { st = null; }
   if (!st) st = { phase: 'loading', msg: '시연 페이지 로딩 중 (콘솔이 잠겨 있으면 송출 화면에서 잠금 해제 필요)' };
+  webApplyVolume();
+  if (st.phase === 'running' || st.phase === 'done') webSetFs(true);
   if (st.audio === 'blocked') st.msg = '송출 화면 음성이 차단됐습니다 — 송출 브라우저 화면을 한 번 클릭하세요';
   else if (!audioUnlocked && st.phase !== 'running' && !st.msg) st.msg = '송출 화면을 한 번 클릭해 두면 음성 차단을 막을 수 있습니다';
   st.slide = currentSlide;
@@ -2830,6 +2859,12 @@ function webRenderPanel() {
     <div class="wp-state">${state}</div>
     ${warn ? `<div class="wp-warn">${cfgEscPpt(warn)}</div>` : ''}
     <div class="wp-bar"><i style="width:${pct}%"></i></div>
+    <div class="wp-vol" style="display:flex; align-items:center; gap:8px; margin:6px 0 2px; font-size:12px; color:#cbd5e1;">
+      <span>🔊 시연 음량</span>
+      <input type="range" min="0" max="100" step="5" value="${webVolume}" oninput="webSetVolume(this.value)" style="flex:1; accent-color:#14b8a6;" title="송출 화면(ZEP)으로 나가는 시연 음성 크기">
+      <span id="wp-vol-val" style="min-width:38px; text-align:right;">${webVolume}%</span>
+      ${fresh && st.volume != null && Number(st.volume) !== webVolume ? `<span style="color:#fbbf24;">(송출 ${st.volume}%)</span>` : ''}
+    </div>
     <div class="wp-btns">
       <button type="button" class="go" onclick="webCommand('start')" ${running ? 'disabled' : ''}>▶ 시연 시작</button>
       <button type="button" onclick="webCommand('reset')">↺ 처음부터</button>
@@ -2838,7 +2873,8 @@ function webRenderPanel() {
       <button type="button" onclick="configureWebEmbed()">주소 변경</button>
     </div>`;
   // 폴링(400ms)마다 다시 그리지 않도록 내용이 바뀐 경우만 교체 (버튼 클릭 유실 방지)
-  if (el._html !== html) { el.innerHTML = html; el._html = html; }
+  const dragging = document.activeElement && document.activeElement.type === 'range' && el.contains(document.activeElement);
+  if (el._html !== html && !dragging) { el.innerHTML = html; el._html = html; }
   el.classList.add('show');
 }
 
@@ -2849,6 +2885,8 @@ function applyWebSync(d) {
   const mapChanged = JSON.stringify(next) !== JSON.stringify({ m: webEmbedMap, s: webSlots, c: webClips });
   webEmbedMap = next.m; webSlots = next.s; webClips = next.c;
   webStatus = d.web_status || {};
+  if (typeof d.web_volume === 'number') webVolume = d.web_volume;
+  if (isGuestCastMode) webApplyVolume();
   let gChanged = false;
   if (isGuestCastMode && typeof d.web_guest_g === 'string' && d.web_guest_g !== castGuestG) { castGuestG = d.web_guest_g; gChanged = true; }
   if (mapChanged || gChanged) { webSyncLayer(); webDecorateStage(); }
@@ -2861,6 +2899,7 @@ function applyWebSync(d) {
       const b = webBridge();
       if (!b) webAction({ action: 'web_status', status: { slide: currentSlide, phase: 'loading', msg: '시연 페이지가 아직 준비되지 않아 명령을 실행하지 못했습니다' } });
       else { try { b[cmd.cmd === 'reset' ? 'reset' : 'start'](); } catch (e) {} }
+      webSetFs(cmd.cmd !== 'reset');
       setTimeout(webReportStatus, 300);
     } else if (!isGuestCastMode) {
       showPptToast(`🖥 [${cmd.by || '진행자'}] 시연 ${cmd.cmd === 'reset' ? '처음부터' : '시작'} 요청`);
