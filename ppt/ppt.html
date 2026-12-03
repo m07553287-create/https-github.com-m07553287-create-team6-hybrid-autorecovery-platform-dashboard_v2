@@ -1582,6 +1582,26 @@
   .talk-banner .tbn-sp { flex:1; }
   .talk-banner button { font-size:11.5px; padding:3px 10px; border-radius:6px; border:1px solid #fca5a5; background:rgba(0,0,0,.25); color:#fff; font-weight:800; cursor:pointer; }
   body.zep-cast-mode .talk-banner, body.zep-clean-mode .talk-banner { display:none !important; }
+  /* 서버 상태 창 (5초 수집) */
+  #srv-modal .modal-card { max-width:1080px; width:94vw; }
+  .srv-verdict { font-size:16px; font-weight:900; padding:10px 14px; border-radius:10px; margin-bottom:10px; border:1px solid; }
+  .srv-verdict.ok { background:rgba(16,185,129,.12); border-color:#10b981; color:#6ee7b7; }
+  .srv-verdict.warn { background:rgba(245,158,11,.12); border-color:#f59e0b; color:#fcd34d; }
+  .srv-verdict.bad { background:rgba(239,68,68,.14); border-color:#ef4444; color:#fca5a5; }
+  .srv-verdict small { display:block; font-size:11.5px; font-weight:600; color:#cbd5e1; margin-top:3px; }
+  .srv-grid { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+  @media (max-width: 860px) { .srv-grid { grid-template-columns:1fr; } }
+  .srv-card { background:#020617; border:1px solid #1e293b; border-radius:10px; padding:10px 12px; }
+  .srv-card h4 { margin:0 0 6px; font-size:13.5px; display:flex; align-items:center; gap:8px; color:#e2e8f0; }
+  .srv-card h4 .tag { font-size:10.5px; padding:1px 7px; border-radius:999px; border:1px solid #334155; color:#94a3b8; font-weight:700; }
+  .srv-card h4 .tag.serve { border-color:#10b981; color:#6ee7b7; } .srv-card h4 .tag.standby { border-color:#38bdf8; color:#7dd3fc; }
+  .srv-row { display:flex; justify-content:space-between; gap:8px; font-size:12px; padding:3px 0; border-bottom:1px dashed #1e293b; font-variant-numeric:tabular-nums; }
+  .srv-row span:first-child { color:#94a3b8; } .srv-row b.ok { color:#34d399; } .srv-row b.warn { color:#fbbf24; } .srv-row b.bad { color:#f87171; }
+  .srv-spark { display:flex; align-items:flex-end; gap:2px; height:38px; margin:6px 0 4px; background:#0b1220; border-radius:6px; padding:3px; }
+  .srv-spark i { flex:1; min-width:2px; background:#10b981; border-radius:2px 2px 0 0; }
+  .srv-spark i.warn { background:#f59e0b; } .srv-spark i.bad { background:#ef4444; } .srv-spark i.fail { background:#7f1d1d; height:100% !important; }
+  .srv-foot { display:flex; justify-content:space-between; align-items:center; margin-top:10px; font-size:11px; color:#64748b; }
+  #server-badge { cursor:pointer !important; }
 </style>
 </head>
 <body>
@@ -1597,7 +1617,7 @@
       </div>
       <div class="presenter-badge" id="presenter-badge" onclick="openPresenterModal()" style="cursor:pointer;" title="클릭해서 진행자 선택 — 내 순서일 때 슬라이드 제어권을 가져옵니다">🎤 진행자: 이근규</div>
       <div class="presenter-badge" id="cast-badge" onclick="if(this.dataset.nocast==='1')openZepCastWindow()" style="display:none; font-size:11.5px; cursor:pointer;" title="송출 화면 상태">📺 송출 확인 중…</div>
-      <div class="presenter-badge" id="server-badge" style="background:rgba(100,116,139,0.18); border-color:#64748b; color:#cbd5e1; font-size:11.5px; cursor:help;" title="PPT 서버 이중화 상태 (1차 KT 워커 / 2차 s1)">🖥 서버 확인 중…</div>
+      <div class="presenter-badge" id="server-badge" onclick="openServerModal()" style="background:rgba(100,116,139,0.18); border-color:#64748b; color:#cbd5e1; font-size:11.5px; cursor:pointer;" title="PPT 서버 이중화 상태 (1차 KT 워커 / 2차 s1)">🖥 서버 확인 중…</div>
     </div>
 
     <!-- 슬라이드 이전/다음 버튼 -->
@@ -1826,6 +1846,26 @@
     <div class="ag-title" id="audio-gate-title">클릭해서 입장 (소리 켜기)</div>
     <div class="ag-sub" id="audio-gate-sub">브라우저는 화면을 한 번 클릭하기 전에는 영상 소리를 막습니다.<br>한 번만 누르면 진행자가 재생하는 영상이 소리와 함께 함께 재생됩니다.</div>
     <div class="ag-btn">▶ 입장하기</div>
+  </div>
+</div>
+
+<!-- 서버 상태 모달: 열려 있는 동안 5초마다 수집 -->
+<div class="modal-overlay" id="srv-modal" onclick="if(event.target===this)closeServerModal()">
+  <div class="modal-card modal-lg">
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+      <div class="modal-title" style="margin:0; color:#38bdf8;">🖥 PPT 서버 상태 — 5초마다 수집</div>
+      <button type="button" class="nav-btn" onclick="closeServerModal()" style="padding:4px 8px;">✕</button>
+    </div>
+    <div id="srv-verdict" class="srv-verdict ok">수집 중…</div>
+    <div class="srv-grid" id="srv-grid"></div>
+    <div class="srv-foot">
+      <span id="srv-foot-info">-</span>
+      <span><button type="button" class="nav-btn" onclick="srvHist={};srvSamples=0;renderServerModal(null)" style="font-size:11px; padding:3px 8px;">기록 지우기</button></span>
+    </div>
+    <div style="font-size:11px; color:#64748b; margin-top:6px; line-height:1.5;">
+      판정 기준 — 응답: 내 브라우저→서빙 서버 평균 300ms 미만, 서빙→대기(WireGuard) 150ms 미만이면 🟢 · 1초 넘거나 실패하면 🔴.
+      CPU 부하(1분 평균 ÷ 코어) 80% 미만 · 메모리 사용 85% 미만 · 디스크 사용 90% 미만이면 🟢. 최근 5분(60회) 기록을 보관합니다.
+    </div>
   </div>
 </div>
 
@@ -5373,6 +5413,147 @@ function talkEnd() {
 }
 function setTalkWpm(v) { talkAction('talk_wpm', { wpm: Number(v) || 110 }); }
 function setTalkDur(no, v) { talkAction('talk_dur', { slide: no, sec: Number(v) || 0 }); }
+
+// ===== 서버 상태 창: 5초마다 /api/ppt/servers 수집 → 서버별 응답 속도·자원·동기화·안정 판정 =====
+let srvTimer = null, srvHist = {}, srvSamples = 0, srvNextAt = 0, srvLast = null;
+const SRV_KEEP = 60, SRV_EVERY = 5000;
+function openServerModal() {
+  const m = document.getElementById('srv-modal'); if (!m) return;
+  m.style.display = 'flex';
+  collectServerStatus();
+  clearInterval(srvTimer);
+  srvTimer = setInterval(() => {
+    if (Date.now() >= srvNextAt) collectServerStatus();
+    const fi = document.getElementById('srv-foot-info');
+    if (fi && srvLast) fi.innerText = '수집 ' + srvSamples + '회 · 다음 수집 ' + Math.max(0, Math.ceil((srvNextAt - Date.now()) / 1000)) + '초 · 마지막 ' + new Date(srvLast.at).toLocaleTimeString('ko-KR');
+  }, 500);
+}
+function closeServerModal() {
+  const m = document.getElementById('srv-modal'); if (m) m.style.display = 'none';
+  clearInterval(srvTimer); srvTimer = null;
+}
+function srvPush(key, sample) {
+  const h = srvHist[key] || (srvHist[key] = []);
+  h.push(sample); if (h.length > SRV_KEEP) h.shift();
+}
+async function collectServerStatus() {
+  srvNextAt = Date.now() + SRV_EVERY;
+  const t0 = performance.now();
+  let d = null, err = '';
+  try {
+    const ctl = new AbortController(); const to = setTimeout(() => ctl.abort(), 4000);
+    const r = await fetch('/api/ppt/servers', { cache: 'no-store', signal: ctl.signal });
+    clearTimeout(to);
+    if (r.ok) d = await r.json(); else err = 'HTTP ' + r.status;
+  } catch (e) { err = e.name === 'AbortError' ? '4초 응답 없음' : '연결 실패'; }
+  const ms = Math.round(performance.now() - t0);
+  srvSamples++;
+  const at = Date.now();
+  if (d && d.serving) {
+    srvPush('serving:' + d.serving.node, { at, ok: true, ms, m: d.serving });
+    if (d.peer) srvPush('peer:' + (d.peer.node || (d.replica && d.replica.peer_node) || '대기'), { at, ok: !!d.peer.ok, ms: d.peer.rtt_ms, m: d.peer, err: d.peer.error });
+  } else {
+    srvPush('serving:?', { at, ok: false, ms, err });
+  }
+  srvLast = { at, d, err, ms };
+  renderServerModal(d);
+}
+function srvLevel(v, warn, bad) { return v == null ? '' : (v >= bad ? 'bad' : (v >= warn ? 'warn' : 'ok')); }
+function srvStats(h) {
+  const okS = h.filter(x => x.ok), n = h.length;
+  const msArr = okS.map(x => Number(x.ms) || 0);
+  const avg = msArr.length ? msArr.reduce((a, b) => a + b, 0) / msArr.length : null;
+  const max = msArr.length ? Math.max(...msArr) : null;
+  const sorted = msArr.slice().sort((a, b) => a - b);
+  const p95 = sorted.length ? sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.95))] : null;
+  return { n, okN: okS.length, avg, max, p95, last: h[h.length - 1] };
+}
+function srvJudge(st, isPeer) {
+  const lim = isPeer ? [150, 1000] : [300, 1000];
+  const m = (st.last && st.last.m) || {};
+  const loadPct = (m.load && m.cpus) ? m.load[0] / m.cpus * 100 : null;
+  const memPct = (m.mem_total_mb && m.mem_avail_mb != null) ? (1 - m.mem_avail_mb / m.mem_total_mb) * 100 : null;
+  const lv = [
+    !st.last || !st.last.ok ? 'bad' : '',
+    st.n - st.okN >= 2 ? 'bad' : (st.n - st.okN === 1 ? 'warn' : ''),
+    srvLevel(st.avg, lim[0], lim[1]),
+    srvLevel(loadPct, 80, 150),
+    srvLevel(memPct, 85, 95),
+    srvLevel(m.disk_used_pct, 90, 95),
+  ];
+  const level = lv.includes('bad') ? 'bad' : (lv.includes('warn') ? 'warn' : 'ok');
+  return { level, loadPct, memPct, m };
+}
+function srvSpark(h, isPeer) {
+  const lim = isPeer ? [150, 1000] : [300, 1000];
+  const maxMs = Math.max(lim[0], ...h.filter(x => x.ok).map(x => Number(x.ms) || 0));
+  return '<div class="srv-spark" title="응답 시간 추이 (왼쪽=오래됨, 막대 1개=5초)">' + h.map(x => {
+    if (!x.ok) return '<i class="fail" title="실패: ' + cfgEscPpt(x.err || '') + '"></i>';
+    const v = Number(x.ms) || 0;
+    return '<i class="' + srvLevel(v, lim[0], lim[1]) + '" style="height:' + Math.max(6, v / maxMs * 100) + '%" title="' + v + 'ms"></i>';
+  }).join('') + '</div>';
+}
+function srvFmtUp(sec) {
+  if (sec == null) return '-';
+  const d = Math.floor(sec / 86400), h = Math.floor(sec % 86400 / 3600), m = Math.floor(sec % 3600 / 60);
+  return (d ? d + '일 ' : '') + (h ? h + '시간 ' : '') + m + '분';
+}
+function renderServerModal(d) {
+  const grid = document.getElementById('srv-grid'), vEl = document.getElementById('srv-verdict');
+  if (!grid || !vEl) return;
+  const roleKo = (r) => r === 'primary' ? '1차' : (r === 'secondary' ? '2차' : '');
+  const keys = Object.keys(srvHist);
+  const servingKey = keys.filter(k => k.startsWith('serving:')).sort((a, b) => (srvHist[b].slice(-1)[0] || {}).at - (srvHist[a].slice(-1)[0] || {}).at)[0];
+  const peerKey = keys.filter(k => k.startsWith('peer:')).sort((a, b) => (srvHist[b].slice(-1)[0] || {}).at - (srvHist[a].slice(-1)[0] || {}).at)[0];
+  const cards = [], judged = {};
+  [[servingKey, false], [peerKey, true]].forEach(([k, isPeer]) => {
+    if (!k) return;
+    const h = srvHist[k], st = srvStats(h), j = srvJudge(st, isPeer), m = j.m;
+    judged[isPeer ? 'peer' : 'serving'] = { j, st, m };
+    const name = k.split(':').slice(1).join(':');
+    const icon = { ok: '🟢', warn: '🟡', bad: '🔴' }[j.level];
+    const ms = st.last && st.last.ok ? Math.round(st.last.ms) + 'ms' : '실패';
+    const sync = isPeer && d && d.serving && m && m.html_ver
+      ? [(m.html_ver === d.serving.html_ver ? '<b class="ok">화면 같음</b>' : '<b class="warn">화면 버전 다름</b>'),
+         (m.deck_id === d.serving.deck_id && m.deck_version === d.serving.deck_version ? '<b class="ok">덱 같음</b>' : '<b class="warn">덱 다름</b>'),
+         ('상태 차 ' + Math.abs((m.state_ts || 0) - (d.serving.state_ts || 0)).toFixed(1) + '초')].join(' · ')
+      : '';
+    cards.push('<div class="srv-card"><h4>' + icon + ' ' + cfgEscPpt(roleKo(m && m.role) + ' ' + name) +
+      ' <span class="tag ' + (isPeer ? 'standby' : 'serve') + '">' + (isPeer ? '대기 (자동 전환용)' : '지금 서빙') + '</span></h4>' +
+      srvSpark(h, isPeer) +
+      '<div class="srv-row"><span>' + (isPeer ? '응답 (서빙 → 대기, WireGuard)' : '응답 (내 브라우저 → 서버)') + '</span><b class="' + srvLevel(st.last && st.last.ok ? st.last.ms : 9999, isPeer ? 150 : 300, 1000) + '">' + ms + '</b></div>' +
+      '<div class="srv-row"><span>평균 · p95 · 최대</span><b>' + (st.avg != null ? Math.round(st.avg) + ' · ' + Math.round(st.p95) + ' · ' + Math.round(st.max) + 'ms' : '-') + '</b></div>' +
+      '<div class="srv-row"><span>성공률</span><b class="' + (st.okN === st.n ? 'ok' : (st.n - st.okN >= 2 ? 'bad' : 'warn')) + '">' + st.okN + '/' + st.n + ' (' + Math.round(st.okN / Math.max(1, st.n) * 100) + '%)</b></div>' +
+      (m && m.load ? '<div class="srv-row"><span>CPU 부하 (1·5·15분, ' + m.cpus + '코어)</span><b class="' + srvLevel(j.loadPct, 80, 150) + '">' + Math.round(j.loadPct) + '% · ' + m.load.join(' / ') + '</b></div>' : '') +
+      (j.memPct != null ? '<div class="srv-row"><span>메모리</span><b class="' + srvLevel(j.memPct, 85, 95) + '">' + Math.round(j.memPct) + '% 사용 · 여유 ' + (m.mem_avail_mb / 1024).toFixed(1) + 'GB / ' + (m.mem_total_mb / 1024).toFixed(1) + 'GB</b></div>' : '') +
+      (m && m.disk_used_pct != null ? '<div class="srv-row"><span>디스크</span><b class="' + srvLevel(m.disk_used_pct, 90, 95) + '">' + m.disk_used_pct + '% 사용 · 여유 ' + m.disk_free_gb + 'GB</b></div>' : '') +
+      (m && m.uptime_sec != null ? '<div class="srv-row"><span>서비스 가동</span><b>' + srvFmtUp(m.uptime_sec) + '</b></div>' : '') +
+      (m && m.participants != null ? '<div class="srv-row"><span>접속 (참여자 · 실시간 연결)</span><b>' + m.participants + '명 · ' + m.sse_clients + '개</b></div>' : '') +
+      (sync ? '<div class="srv-row"><span>동기화</span><b>' + sync + '</b></div>' : '') +
+      (!st.last.ok && st.last.err ? '<div class="srv-row"><span>오류</span><b class="bad">' + cfgEscPpt(st.last.err) + '</b></div>' : '') +
+      '</div>');
+  });
+  grid.innerHTML = cards.join('') || '<div class="srv-card">수집 중…</div>';
+  const S = judged.serving, P = judged.peer;
+  let level, title, sub;
+  if (!S || S.j.level === 'bad') {
+    level = 'bad'; title = '🔴 불안정 — 서빙 서버 응답이 느리거나 실패합니다';
+    sub = (srvLast && srvLast.err) ? '오류: ' + srvLast.err + ' · 1차가 멈추면 2차로 자동 전환됩니다.' : '응답 시간·자원을 확인하세요.';
+  } else if (!P) {
+    level = S.j.level; title = (level === 'ok' ? '🟢 서비스 가능' : '🟡 서비스 가능 (주의)') + ' — 예비 서버 없음(복제 꺼짐)'; sub = '서빙 서버 한 대로 운영 중입니다.';
+  } else if (P.j.level === 'bad') {
+    level = 'warn'; title = '🟡 서비스 가능 — 예비 서버가 응답하지 않습니다';
+    sub = '지금 서비스는 정상이지만, 서빙 서버가 멈추면 이어받을 서버가 없습니다.';
+  } else if (S.j.level === 'ok' && P.j.level === 'ok') {
+    level = 'ok'; title = '🟢 안정적으로 서비스 가능 — 서빙·예비 모두 정상, 동기화 OK';
+    sub = '평균 응답 ' + Math.round(S.st.avg) + 'ms · 예비까지 ' + Math.round(P.st.avg) + 'ms · 최근 ' + S.st.n + '회 수집 기준';
+  } else {
+    level = 'warn'; title = '🟡 서비스 가능 (주의) — 일부 지표가 기준을 넘었습니다';
+    sub = '노란색 항목을 확인하세요.';
+  }
+  vEl.className = 'srv-verdict ' + level;
+  vEl.innerHTML = title + '<small>' + cfgEscPpt(sub) + '</small>';
+}
 
 // 사이트(ppt.html)가 업데이트되면 접속자 화면 강제 새로고침 — 처음 받은 버전과 다르면 1.5초 뒤 reload
 let htmlReloadPending = false;

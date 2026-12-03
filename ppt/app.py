@@ -1723,6 +1723,63 @@ def replica_delete_deck(deck_id: str) -> dict:
     return {"status": "ok", "deleted": deck_id}
 
 
+PROC_STARTED_AT = time.time()
+sse_clients = {"n": 0}
+sse_clients_lock = threading.Lock()
+
+
+def node_metrics() -> dict:
+    """이 서버의 자원·상태 (서버 상태 창용, 비밀값 없음)."""
+    m = {"node": NODE_NAME, "role": NODE_ROLE, "uptime_sec": int(time.time() - PROC_STARTED_AT),
+         "cpus": os.cpu_count() or 1, "sse_clients": sse_clients["n"], "html_ver": html_version()}
+    try:
+        m["load"] = [round(x, 2) for x in os.getloadavg()]
+    except OSError:
+        m["load"] = None
+    try:
+        mi = {}
+        with open("/proc/meminfo") as f:
+            for line in f:
+                k, v = line.split(":", 1)
+                mi[k] = int(v.strip().split()[0])
+        m["mem_total_mb"] = mi.get("MemTotal", 0) // 1024
+        m["mem_avail_mb"] = mi.get("MemAvailable", 0) // 1024
+    except Exception:
+        m["mem_total_mb"] = m["mem_avail_mb"] = None
+    try:
+        du = shutil.disk_usage(UPLOAD_DIR)
+        m["disk_free_gb"] = round(du.free / 1e9, 1)
+        m["disk_used_pct"] = round(du.used * 100 / du.total, 1)
+    except Exception:
+        m["disk_free_gb"] = m["disk_used_pct"] = None
+    with ppt_lock:
+        now_t = time.time()
+        m["participants"] = sum(1 for v in ppt_state.get("participants", {}).values() if now_t - v.get("last_seen", 0) < 25)
+        m["deck_id"] = str(ppt_state.get("active_deck_id") or "")
+        m["deck_version"] = int(ppt_state.get("deck_version") or 1)
+        m["state_ts"] = float(ppt_state.get("last_updated") or 0)
+        m["talk_phase"] = (ppt_state.get("talk") or {}).get("phase", "idle")
+    return m
+
+
+def servers_status() -> dict:
+    """응답 서버 자신 + 상대 서버(WireGuard 경유 직접 측정) 상태."""
+    t0 = time.perf_counter()
+    me = node_metrics()
+    me["self_ms"] = round((time.perf_counter() - t0) * 1000, 1)
+    peer = None
+    if replica_enabled():
+        t1 = time.perf_counter()
+        try:
+            pm = _peer_request("/api/ppt/replica/metrics", timeout=3)
+            peer = pm.get("metrics") or {}
+            peer["ok"] = True
+            peer["rtt_ms"] = round((time.perf_counter() - t1) * 1000, 1)
+        except Exception as e:
+            peer = {"ok": False, "error": str(e)[:120], "rtt_ms": round((time.perf_counter() - t1) * 1000, 1)}
+    return {"status": "ok", "server_now": time.time(), "serving": me, "peer": peer, "replica": replica_public_status()}
+
+
 def replica_public_status() -> dict:
     """진행자 화면·대시보드용 (토큰·주소 등 내부 값은 내보내지 않음)."""
     return {
@@ -2141,6 +2198,17 @@ class PptHandler(BaseHTTPRequestHandler):
             })
             return
 
+        if path == "/api/ppt/replica/metrics":
+            if not replica_token_ok(self):
+                self.send_json({"status": "error", "message": "Not found"}, status=404)
+                return
+            self.send_json({"status": "ok", "metrics": node_metrics()})
+            return
+
+        if path == "/api/ppt/servers":
+            self.send_json(servers_status())
+            return
+
         if path == "/api/ppt/replica/decks":
             if not replica_token_ok(self):
                 self.send_json({"status": "error", "message": "Not found"}, status=404)
@@ -2170,6 +2238,8 @@ class PptHandler(BaseHTTPRequestHandler):
             self.send_header("Connection", "keep-alive")
             self.send_header("X-Accel-Buffering", "no")
             self.end_headers()
+            with sse_clients_lock:
+                sse_clients["n"] += 1
             try:
                 with ppt_lock:
                     last_seq = state_event_seq
@@ -2232,6 +2302,9 @@ class PptHandler(BaseHTTPRequestHandler):
                     self.wfile.flush()
             except (BrokenPipeError, ConnectionResetError, OSError):
                 pass
+            finally:
+                with sse_clients_lock:
+                    sse_clients["n"] = max(0, sse_clients["n"] - 1)
             return
 
         if path == "/api/ppt/state":
