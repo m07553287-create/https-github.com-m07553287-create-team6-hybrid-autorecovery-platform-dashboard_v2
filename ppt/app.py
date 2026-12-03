@@ -394,6 +394,11 @@ WEB_CLIP_RE = re.compile(r"WE[BP]_CLIP(\d{1,3})", re.I)
 WEB_CLIPS_DEFAULT = {"WEP_CLIP01": "/term/?scenario=os_demo&u=정다운"}
 
 
+# 송출 화면 전용 게스트 링크 값(?g=) — 웹 시연 콘솔을 로그인 없이 '시연 명령 전용' 세션으로 연다.
+# 상태 응답 중 role=zep 요청에만 별도 필드로 준다(일반 시청자·SSE 로는 내보내지 않음).
+WEB_CLIP_GUEST_G = re.sub(r"[^A-Za-z0-9_\-.~%]", "", os.environ.get("PPT_WEB_CLIP_GUEST_G", ""))[:400]
+
+
 def web_clip_urls() -> dict:
     """클립 이름 → 같은 사이트 경로. PPT_WEB_CLIPS(JSON) 로 덮어쓸 수 있다."""
     m = dict(WEB_CLIPS_DEFAULT)
@@ -2158,6 +2163,8 @@ class PptHandler(BaseHTTPRequestHandler):
                 mcur = -1.0
             mbuf = (qs.get("mbuf", ["0"])[0] == "1")
             mplay = (qs.get("mplay", ["0"])[0] == "1")
+            # 화면 진단(창 보임·임베드 여부·YouTube 상태·오류 코드) — 진행자 화면에 송출 상태로 표시
+            mdiag = re.sub(r"[^A-Za-z0-9=;:._-]", "", (qs.get("diag", [""])[0] or ""))[:60]
             try:
                 mslide = int(qs.get("mslide", ["0"])[0] or 0)
             except Exception:
@@ -2197,6 +2204,7 @@ class PptHandler(BaseHTTPRequestHandler):
                     "mbuf": mbuf,
                     "mplay": mplay,
                     "mslide": mslide,
+                    "diag": mdiag,
                     "m_reported_at": now_t,
                     "last_seen": now_t,
                 }
@@ -2261,6 +2269,7 @@ class PptHandler(BaseHTTPRequestHandler):
                             "all_pct": p.get("all_pct", p["vpct"]),
                             "synced": _is_ready(p),
                             "audio_ok": bool(p.get("audio_ok")),
+                            "diag": p.get("diag", ""),
                         }
                         for p in plist
                     ],
@@ -2276,6 +2285,8 @@ class PptHandler(BaseHTTPRequestHandler):
                 snap.pop("web_embeds", None)
                 snap.update(web_sync_fields_locked())
             snap["server"] = replica_public_status()
+            if crole == "zep" and WEB_CLIP_GUEST_G:
+                snap["web_guest_g"] = WEB_CLIP_GUEST_G
             self.send_json(snap)
             return
 

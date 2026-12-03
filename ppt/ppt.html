@@ -736,6 +736,7 @@
       <button class="nav-btn" onclick="openUploadModal()" style="background:#0369a1; border-color:#0284c7; color:#fff;" title="PPTX / PDF / 이미지 슬라이드 자료 업로드">📤 PPTX/PDF 업로드</button>
 
       <div class="presenter-badge" id="presenter-badge">🎤 진행자: 이근규</div>
+      <div class="presenter-badge" id="cast-badge" onclick="if(this.dataset.nocast==='1')openZepCastWindow()" style="display:none; font-size:11.5px; cursor:pointer;" title="송출 화면 상태">📺 송출 확인 중…</div>
       <div class="presenter-badge" id="server-badge" style="background:rgba(100,116,139,0.18); border-color:#64748b; color:#cbd5e1; font-size:11.5px; cursor:help;" title="PPT 서버 이중화 상태 (1차 KT 워커 / 2차 s1)">🖥 서버 확인 중…</div>
       <button class="nav-btn special" id="btn-take-presenter" onclick="openPresenterModal()" title="내 발표 순서일 때 진행자를 선택해 슬라이드 제어권을 가져옵니다">🎤 진행자 선택</button>
       <button class="nav-btn" id="btn-lock-toggle" onclick="togglePresenterLock()" style="padding:6px 9px; font-size:11.5px;" title="진행자만 슬라이드 제어 / 누구나 제어 전환">🔒 진행자만</button>
@@ -2618,6 +2619,10 @@ function mountYouTubePlayer(m) {
             applyYouTubeRemoteState(m.id, ps.ms, ps.serverNow);
           }
         },
+        onError: (ev) => {
+          entry.lastError = Number(ev && ev.data) || -1;
+          setSyncLiveBadge(m.id, ytErrorText(entry.lastError), true);
+        },
         onStateChange: (ev) => {
           if (Date.now() < entry.remoteApplyUntil) return;
           const st = ev.data;
@@ -2657,6 +2662,7 @@ function mountYouTubePlayer(m) {
 // iframe 은 덱에 임베드가 있으면 미리 로드해 둔다(터미널 연결 대기 시간 제거). 같은 사이트 경로만 허용(서버 검증).
 // 대상: ① PPTX 도형 안 'WEP_CLIP01' 문구 → 그 도형 영역(web_slots, 주소는 web_clips) ② 🖥 웹 시연 버튼 수동 연결(슬라이드 전체)
 let webEmbedMap = {}, webSlots = [], webClips = {}, webStatus = {}, lastWebCmdId = -1;
+let castGuestG = '';   // 송출 화면 전용 게스트 링크 값 — /term 시연을 로그인 없이 연다
 const WEB_FULL_BOX = { left: 0, top: 0, width: 100, height: 100 };
 function webEmbedFor(idx) {
   const manual = webEmbedMap[String(idx)];
@@ -2713,11 +2719,13 @@ function webSyncLayer() {
   const want = e ? e.url : '';
   let f = layer.querySelector('iframe');
   if (!want) { layer.innerHTML = ''; layer.classList.remove('show'); return; }
-  if (!f || f.dataset.src !== want) {
+  if (!f || f.dataset.src !== want || (f.dataset.g || '') !== castGuestG) {
     layer.innerHTML = '';
     f = document.createElement('iframe');
     f.dataset.src = want;
-    f.src = want + (want.includes('?') ? '&' : '?') + 'embed=ppt';
+    f.dataset.g = castGuestG;
+    const withG = (castGuestG && want.startsWith('/term/') && !/[?&]g=/.test(want)) ? '&g=' + castGuestG : '';
+    f.src = want + (want.includes('?') ? '&' : '?') + 'embed=ppt' + withG;
     f.allow = 'autoplay; fullscreen';
     f.title = '웹 시연';
     layer.appendChild(f);
@@ -2830,7 +2838,9 @@ function applyWebSync(d) {
   const mapChanged = JSON.stringify(next) !== JSON.stringify({ m: webEmbedMap, s: webSlots, c: webClips });
   webEmbedMap = next.m; webSlots = next.s; webClips = next.c;
   webStatus = d.web_status || {};
-  if (mapChanged) { webSyncLayer(); webDecorateStage(); }
+  let gChanged = false;
+  if (isGuestCastMode && typeof d.web_guest_g === 'string' && d.web_guest_g !== castGuestG) { castGuestG = d.web_guest_g; gChanged = true; }
+  if (mapChanged || gChanged) { webSyncLayer(); webDecorateStage(); }
   const cmd = d.web_cmd || {};
   const cid = Number(cmd.id || 0);
   if (lastWebCmdId < 0) { lastWebCmdId = cid; }
@@ -3436,6 +3446,68 @@ async function submitCanvaImport() {
   }
 }
 
+// ===== 화면 진단 (송출 화면이 왜 재생을 못 하는지 진행자가 바로 보도록) =====
+function ytErrorText(code) {
+  const t = { 2: '잘못된 영상 주소', 5: 'HTML5 재생 오류', 100: '영상이 없거나 비공개', 101: '소유자가 외부 재생을 막음', 150: '소유자가 외부 재생을 막음', 152: '임베드 설정 오류', 153: '임베드 설정 오류(리퍼러)' };
+  return `⚠ YouTube 오류 ${code} — ${t[code] || '재생 불가'}`;
+}
+// v=창 보임(1)/가려짐(0) · f=다른 사이트 안에 임베드(1) · y=현재 장 YouTube 상태(-1 시작 전,1 재생,2 정지,3 버퍼,b 직결 폴백,n 없음) · m=음소거 · e=오류코드
+function getMediaDiag() {
+  let inFrame = 0;
+  try { inFrame = (window.top !== window) ? 1 : 0; } catch (e) { inFrame = 1; }
+  let y = 'n', mu = 0, er = 0;
+  const m = (deckMedia || []).find(x => Number(x.slide) === Number(currentSlide) && x.kind === 'youtube');
+  const e = m && ytPlayers[m.id];
+  if (e) {
+    er = e.lastError || 0;
+    if (e.fallbackUsed) y = 'b';
+    else if (e.ready && e.player) {
+      try { y = String(e.player.getPlayerState()); mu = e.player.isMuted() ? 1 : 0; } catch (x) { y = 'x'; }
+    } else y = 'w';
+  }
+  return `v=${document.hidden ? 0 : 1};f=${inFrame};y=${y};m=${mu};e=${er}`;
+}
+function parseDiag(s) {
+  const o = {};
+  String(s || '').split(';').forEach(kv => { const i = kv.indexOf('='); if (i > 0) o[kv.slice(0, i)] = kv.slice(i + 1); });
+  return o;
+}
+// 창이 다시 보이면 막혀 있던 재생을 다시 건다 (Chrome 은 가려진 창·뒤쪽 탭의 영상 시작을 미룬다)
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) return;
+  Object.values(ytPlayers).forEach(en => { if (en) { en.lastSeq = -1; en.playInFlight = false; } });
+  try { pollPptState(true); } catch (e) {}
+});
+
+// 진행자 화면 — 송출 화면(ZEP) 상태 배지
+function updateCastBadge(rs, d) {
+  const el = document.getElementById('cast-badge');
+  if (!el) return;
+  if (isGuestCastMode) { el.style.display = 'none'; return; }
+  el.style.display = '';
+  const zeps = ((rs && rs.participants) || []).filter(p => p.role === 'zep');
+  el.dataset.nocast = zeps.length ? '0' : '1';
+  el.style.cursor = zeps.length ? 'help' : 'pointer';
+  const set = (tone, text, tip) => {
+    const pal = { ok: ['rgba(16,185,129,0.16)', '#10b981', '#34d399'], warn: ['rgba(245,158,11,0.16)', '#f59e0b', '#fbbf24'],
+                  bad: ['rgba(239,68,68,0.18)', '#ef4444', '#fca5a5'], idle: ['rgba(100,116,139,0.18)', '#64748b', '#cbd5e1'] }[tone];
+    el.style.background = pal[0]; el.style.borderColor = pal[1]; el.style.color = pal[2];
+    el.textContent = text; el.title = tip || '';
+  };
+  if (!zeps.length) { set('idle', '📺 송출 화면 없음 (클릭해서 열기)', '이 컴퓨터에서 송출 화면(?view=zep)을 새 창으로 엽니다. ZEP 에서는 그 창을 공유하세요.'); return; }
+  const p = zeps[0], g = parseDiag(p.diag);
+  const ms = (d && d.media_state) || {};
+  const ytHere = (deckMedia || []).some(x => Number(x.slide) === Number(lastServerSlide) && x.kind === 'youtube');
+  const wantPlay = ytHere && ms.playing && Number(ms.slide) === Number(lastServerSlide);
+  const tip = `송출 화면 진단 ${p.diag || '(보고 없음)'} — v:창 보임 f:임베드 y:YouTube 상태 m:음소거 e:오류`;
+  if (g.e && g.e !== '0') return set('bad', '📺 송출 ' + ytErrorText(g.e).replace('⚠ ', ''), tip);
+  if (g.v === '0') return set('warn', '📺 송출 창이 가려져 있음 — 영상 재생 보류 (창을 앞에 두거나 탭 공유)', tip);
+  if (!p.audio_ok) return set('warn', '📺 송출 소리 잠김 — 송출 창에서 [입장하기] 클릭', tip);
+  if (wantPlay && g.y !== '1' && g.y !== '3' && g.y !== 'b') return set('warn', `📺 송출 영상 대기 중 (상태 ${g.y})`, tip);
+  if (wantPlay && g.m === '1') return set('warn', '📺 송출 영상 음소거 재생 중 — 송출 창 한 번 클릭', tip);
+  set('ok', wantPlay ? '📺 송출 영상 재생 중 🔊' : (g.f === '1' ? '📺 송출 정상 (ZEP 임베드)' : '📺 송출 정상'), tip);
+}
+
 // 진행자 화면 — 지금 응답한 서버(1차 KT / 2차 s1)와 상대 서버 복제 상태
 let lastServerOkAt = 0;
 function updateServerBadge(sv, tier) {
@@ -3599,12 +3671,14 @@ async function pollPptState(forceFromSync = false) {
       mbuf: String(tel.mbuf),
       mplay: String(tel.mplay),
       mslide: String(tel.mslide),
+      diag: getMediaDiag(),
     });
     const t0 = performance.now();
     const res = await fetch('/api/ppt/state?' + q.toString(), { cache: 'no-store' });
     if (!res.ok) return;
     const d = await res.json();
     updateServerBadge(d.server, res.headers.get('X-Figteam-Upstream'));
+    try { updateCastBadge(d.readiness_summary, d); } catch (e) {}
     if (d.server_now) updateClockCalibration(d.server_now, performance.now() - t0);
 
     // 1. 진행자 · 잠금 · 페이싱 모드 · 접속자 · 공유화면 준비 현황 · CDN 상태 표시
