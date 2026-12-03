@@ -934,6 +934,9 @@ def default_state():
         "preload_cmd_by": "",
         # 웹 시연 임베드: {덱ID: {"슬라이드번호": "/term/?scenario=os_demo..."}} — ZEP 송출 화면이 iframe 으로 띄운다
         "web_embeds": {},
+        # YouTube 공용 음량(0~100) · 배속(0.5~2.0)
+        "yt_volume": 100,
+        "yt_rate": 1.0,
         # 발표자 스크립트: {덱ID|"_shared": {"슬라이드번호": {"speaker": "...", "title": "...", "text": "..."}}}
         "scripts": {},
         "scripts_rev": 0,
@@ -2150,6 +2153,8 @@ class PptHandler(BaseHTTPRequestHandler):
                         "preload_cmd_id": ppt_state.get("preload_cmd_id", 0),
                         "preload_cmd_by": ppt_state.get("preload_cmd_by", ""),
                         "scripts_rev": int(ppt_state.get("scripts_rev") or 0),
+                        "yt_volume": int(ppt_state.get("yt_volume", 100)),
+                        "yt_rate": float(ppt_state.get("yt_rate", 1.0)),
                         **web_sync_fields_locked(),
                     }
                 self.wfile.write(f"event: sync\ndata: {json.dumps(init_payload, ensure_ascii=False)}\n\n".encode("utf-8"))
@@ -2177,6 +2182,8 @@ class PptHandler(BaseHTTPRequestHandler):
                                 "sync_all_cmd_id": ppt_state.get("sync_all_cmd_id", 0),
                                 "sync_all_cmd_by": ppt_state.get("sync_all_cmd_by", ""),
                                 "scripts_rev": int(ppt_state.get("scripts_rev") or 0),
+                                "yt_volume": int(ppt_state.get("yt_volume", 100)),
+                                "yt_rate": float(ppt_state.get("yt_rate", 1.0)),
                                 **web_sync_fields_locked(),
                             }
                         else:
@@ -2497,6 +2504,34 @@ class PptHandler(BaseHTTPRequestHandler):
                         ppt_state["pace_mode"] = req_mode
                         ppt_state["last_updated"] = time.time()
                         notify_state_change_locked()
+                    elif act == "yt_ctrl":
+                        if ppt_state.get("presenter_lock") and actor and actor != ppt_state.get("presenter"):
+                            self.send_json({
+                                "status": "denied",
+                                "message": f"YouTube 음량/배속 동기화는 현재 진행자('{ppt_state.get('presenter')}')만 변경할 수 있습니다.",
+                                "presenter": ppt_state.get("presenter"),
+                            }, status=403)
+                            return
+                        if "volume" in data and data.get("volume") is not None:
+                            try:
+                                ppt_state["yt_volume"] = max(0, min(100, int(float(data.get("volume")))))
+                            except (TypeError, ValueError):
+                                pass
+                        if "rate" in data and data.get("rate") is not None:
+                            try:
+                                rate_val = float(data.get("rate"))
+                                if rate_val in (0.5, 0.75, 1.0, 1.25, 1.5, 2.0):
+                                    ppt_state["yt_rate"] = rate_val
+                            except (TypeError, ValueError):
+                                pass
+                        ppt_state["last_updated"] = time.time()
+                        notify_state_change_locked()
+                        self.send_json({
+                            "status": "ok",
+                            "yt_volume": int(ppt_state.get("yt_volume", 100)),
+                            "yt_rate": float(ppt_state.get("yt_rate", 1.0)),
+                        })
+                        return
                     elif act == "media_sync":
                         if ppt_state.get("presenter_lock") and actor and actor != ppt_state.get("presenter"):
                             self.send_json({
