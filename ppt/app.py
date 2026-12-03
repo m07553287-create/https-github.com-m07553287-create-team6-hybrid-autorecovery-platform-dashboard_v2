@@ -465,7 +465,7 @@ _web_slot_cache = {}
 
 
 def web_slots_for_deck(deck_id: str, version) -> list:
-    """덱 원본 PPTX 의 웹 클립 위치 (덱·버전별 캐시 — 업로드·재처리 시 버전이 바뀌어 다시 읽는다)."""
+    """덱 원본 PPTX 의 웹 클립 위치 (manifest.json 에 재정렬된 web_slots 가 있으면 우선 사용)."""
     deck_id = str(deck_id or "")
     if not deck_id or deck_id == "default":
         return []
@@ -474,7 +474,18 @@ def web_slots_for_deck(deck_id: str, version) -> list:
         dpath = os.path.abspath(os.path.join(DECKS_DIR, deck_id))
         items = []
         if dpath.startswith(os.path.abspath(DECKS_DIR) + os.sep):
-            items = extract_web_clips(os.path.join(dpath, "source.pptx"))
+            mpath = os.path.join(dpath, "manifest.json")
+            loaded_from_manifest = False
+            if os.path.isfile(mpath):
+                try:
+                    meta = json.loads(open(mpath, encoding="utf-8").read())
+                    if isinstance(meta.get("web_slots"), list):
+                        items = meta["web_slots"]
+                        loaded_from_manifest = True
+                except Exception:
+                    pass
+            if not loaded_from_manifest:
+                items = extract_web_clips(os.path.join(dpath, "source.pptx"))
         _web_slot_cache.clear() if len(_web_slot_cache) > 16 else None
         _web_slot_cache[key] = items
     return _web_slot_cache[key]
@@ -855,6 +866,32 @@ def normalize_script_item(val) -> dict:
         text = str(val.get("text") or "").replace("\r\n", "\n").replace("\r", "\n")[:8000]
         return {"speaker": speaker, "title": title, "text": text}
     return {"speaker": "", "title": "", "text": ""}
+
+
+def _remap_slide_index(idx: int, from_s: int, to_s: int) -> int:
+    if idx == from_s:
+        return to_s
+    if from_s < to_s and from_s < idx <= to_s:
+        return idx - 1
+    if from_s > to_s and to_s <= idx < from_s:
+        return idx + 1
+    return idx
+
+
+def _reorder_slide_map(mapping: dict, from_s: int, to_s: int) -> dict:
+    out = {}
+    lo, hi = (from_s, to_s) if from_s < to_s else (to_s, from_s)
+    for k, v in (mapping or {}).items():
+        try:
+            sno = int(k)
+        except (TypeError, ValueError):
+            out[k] = v
+            continue
+        if lo <= sno <= hi:
+            out[str(_remap_slide_index(sno, from_s, to_s))] = v
+        else:
+            out[str(sno)] = v
+    return out
 
 
 def resolved_scripts_locked(deck_id: str) -> dict:
@@ -2699,6 +2736,119 @@ class PptHandler(BaseHTTPRequestHandler):
                             "deck_id": did,
                             "count": cnt,
                             "scripts_rev": ppt_state["scripts_rev"],
+                        })
+                        return
+                    elif act == "reorder_part":
+                        did = str(data.get("deck_id") or ppt_state.get("active_deck_id") or "default").strip()[:64]
+                        mode = str(data.get("mode") or "script_only").strip()
+                        if mode not in ("script_only", "with_slide"):
+                            self.send_json({"status": "error", "message": "mode 는 script_only 또는 with_slide 여야 합니다."}, status=400)
+                            return
+                        try:
+                            from_s = int(data.get("from_slide") or 0)
+                            to_s = int(data.get("to_slide") or 0)
+                            min_s = int(data.get("min_slide") or 1)
+                            max_s = int(data.get("max_slide") or max(1, int(ppt_state.get("total_slides") or 1)))
+                        except (TypeError, ValueError):
+                            self.send_json({"status": "error", "message": "유효하지 않은 슬라이드 번호입니다."}, status=400)
+                            return
+                        total = max(1, int(ppt_state.get("total_slides") or 1))
+                        min_s = max(1, min(min_s, total))
+                        max_s = max(min_s, min(max_s, total))
+                        if from_s < min_s or from_s > max_s or to_s < min_s or to_s > max_s or from_s == to_s:
+                            self.send_json({"status": "error", "message": f"내 파트 범위({min_s}~{max_s}장) 안에서만 순서를 바꿀 수 있습니다."}, status=400)
+                            return
+                        sync_shared = bool(data.get("sync_shared", True))
+                        replicate_deck_id = ""
+                        if mode == "with_slide":
+                            if ppt_state.get("active_deck_type") != "custom" or did != str(ppt_state.get("active_deck_id") or ""):
+                                self.send_json({"status": "error", "message": "슬라이드 순서 변경은 현재 활성 커스텀 덱에서만 가능합니다."}, status=400)
+                                return
+                            slides_list = list(ppt_state.get("slides") or [])
+                            if from_s > len(slides_list) or to_s > len(slides_list):
+                                self.send_json({"status": "error", "message": "슬라이드 목록 범위를 벗어났습니다."}, status=400)
+                                return
+                            moved_slide = slides_list.pop(from_s - 1)
+                            slides_list.insert(to_s - 1, moved_slide)
+                            new_media = []
+                            for m in (ppt_state.get("media") or []):
+                                mc = dict(m)
+                                try:
+                                    ms = int(mc.get("slide") or 0)
+                                    mc["slide"] = _remap_slide_index(ms, from_s, to_s)
+                                except Exception:
+                                    pass
+                                new_media.append(mc)
+                            cur_ver = int(ppt_state.get("deck_version") or 1)
+                            cur_slots = web_slots_for_deck(did, cur_ver)
+                            new_slots = []
+                            for sl in cur_slots:
+                                sc = dict(sl)
+                                try:
+                                    sc["slide"] = _remap_slide_index(int(sc.get("slide") or 0), from_s, to_s)
+                                except Exception:
+                                    pass
+                                new_slots.append(sc)
+                            new_ver = max(cur_ver + 1, int(time.time()))
+                            ppt_state["slides"] = slides_list
+                            ppt_state["media"] = new_media
+                            ppt_state["deck_version"] = new_ver
+                            embeds = dict(ppt_state.get("web_embeds") or {})
+                            if did in embeds and isinstance(embeds.get(did), dict):
+                                embeds[did] = _reorder_slide_map(embeds[did], from_s, to_s)
+                                ppt_state["web_embeds"] = embeds
+                            # manifest.json 갱신 (재시작 및 1차/2차 복제 일관성 유지)
+                            dpath = os.path.abspath(os.path.join(DECKS_DIR, did))
+                            mpath = os.path.join(dpath, "manifest.json")
+                            if dpath.startswith(os.path.abspath(DECKS_DIR) + os.sep) and os.path.isfile(mpath):
+                                meta = json.loads(open(mpath, encoding="utf-8").read())
+                                meta["slides"] = slides_list
+                                meta["media"] = new_media
+                                meta["web_slots"] = new_slots
+                                meta["version"] = new_ver
+                                tmp_m = mpath + ".tmp"
+                                with open(tmp_m, "w", encoding="utf-8") as mf:
+                                    json.dump(meta, mf, ensure_ascii=False, indent=2)
+                                os.replace(tmp_m, mpath)
+                                replicate_deck_id = did
+                            for ck in list(_web_slot_cache.keys()):
+                                if ck[0] == did:
+                                    _web_slot_cache.pop(ck, None)
+                            _web_slot_cache[(did, str(new_ver))] = new_slots
+                            cur_s = int(ppt_state.get("current_slide") or 1)
+                            if min(from_s, to_s) <= cur_s <= max(from_s, to_s):
+                                ppt_state["current_slide"] = _remap_slide_index(cur_s, from_s, to_s)
+                        # 스크립트 순서 재정렬 (script_only 및 with_slide 공통)
+                        scripts = dict(ppt_state.get("scripts") or {})
+                        resolved = resolved_scripts_locked(did)
+                        reordered = _reorder_slide_map(resolved, from_s, to_s)
+                        scripts[did] = reordered
+                        if did != "default" and sync_shared:
+                            shared_cur = dict(scripts.get("_shared") or {})
+                            # _shared 에도 해당 범위 반영
+                            lo, hi = (from_s, to_s) if from_s < to_s else (to_s, from_s)
+                            for sno in range(lo, hi + 1):
+                                sk = str(sno)
+                                if sk in reordered:
+                                    shared_cur[sk] = reordered[sk]
+                                else:
+                                    shared_cur.pop(sk, None)
+                            scripts["_shared"] = shared_cur
+                        ppt_state["scripts"] = scripts
+                        ppt_state["scripts_rev"] = int(ppt_state.get("scripts_rev") or 0) + 1
+                        ppt_state["last_updated"] = time.time()
+                        save_state_locked()
+                        notify_state_change_locked()
+                        if replicate_deck_id:
+                            replicate_deck_async(replicate_deck_id)
+                        self.send_json({
+                            "status": "ok",
+                            "mode": mode,
+                            "deck_id": did,
+                            "from_slide": from_s,
+                            "to_slide": to_s,
+                            "scripts_rev": ppt_state["scripts_rev"],
+                            "deck_version": ppt_state.get("deck_version", 1),
                         })
                         return
                     elif act == "laser":

@@ -449,6 +449,57 @@
     border-color: #38bdf8;
     color: #fff;
   }
+  .part-slide-chip.drag-over {
+    border-color: #fbbf24 !important;
+    background: rgba(245, 158, 11, 0.28) !important;
+    color: #fef3c7 !important;
+    transform: scale(1.06);
+  }
+  .part-reorder-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    flex-wrap: wrap;
+    padding-top: 3px;
+    border-top: 1px dashed rgba(245, 158, 11, 0.25);
+  }
+  .reorder-mode-group {
+    display: inline-flex;
+    background: #070d1b;
+    border: 1px solid #334155;
+    border-radius: 6px;
+    padding: 2px;
+    gap: 2px;
+  }
+  .reorder-mode-btn {
+    background: transparent;
+    border: 0;
+    color: #94a3b8;
+    font-size: 10.5px;
+    font-weight: 700;
+    padding: 2px 7px;
+    border-radius: 4px;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .reorder-mode-btn.active {
+    background: #1d4ed8;
+    color: #fff;
+  }
+  .reorder-mode-btn.active.with-slide {
+    background: #b45309;
+    color: #fef3c7;
+  }
+  .reorder-step-btns {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+  }
+  .reorder-step-btns button:disabled {
+    opacity: 0.35;
+    cursor: not-allowed;
+  }
 
   /* 스크립트 읽기 영역 */
   .script-read-view {
@@ -1331,6 +1382,16 @@
         </div>
         <div class="script-part-tabs" id="script-part-tabs"></div>
         <div class="part-slides-strip" id="part-slides-strip"></div>
+        <div class="part-reorder-row" id="part-reorder-row">
+          <div class="reorder-mode-group" title="내 파트 영역 안에서 앞뒤 순서를 바꿀 대상 선택 (기본: 스크립트만)">
+            <button type="button" class="reorder-mode-btn active" id="btn-rmode-script" onclick="setPartReorderMode('script_only')">📝 스크립트만</button>
+            <button type="button" class="reorder-mode-btn" id="btn-rmode-slide" onclick="setPartReorderMode('with_slide')" title="실제 발표 슬라이드 화면·영상·웹시연과 스크립트를 함께 이동합니다">🖼 슬라이드 포함</button>
+          </div>
+          <div class="reorder-step-btns">
+            <button type="button" class="sc-btn" id="btn-part-move-prev" onclick="moveSlideInPart(-1)" title="내 파트 안에서 현재 항목을 앞 장과 교환 (칩 드래그도 가능)">◀ 앞으로</button>
+            <button type="button" class="sc-btn" id="btn-part-move-next" onclick="moveSlideInPart(1)" title="내 파트 안에서 현재 항목을 뒤 장과 교환 (칩 드래그도 가능)">뒤로 ▶</button>
+          </div>
+        </div>
       </div>
 
       <div class="script-sub-title" id="script-title-label" style="display:none;"></div>
@@ -4918,6 +4979,123 @@ function updateScriptEditAvailability() {
   }
 }
 
+let partReorderMode = 'script_only'; // 기본: 스크립트만 이동 | 옵션: with_slide (슬라이드+스크립트 함께)
+let partDragFromSlide = 0;
+let partReorderBusy = false;
+
+function setPartReorderMode(mode) {
+  partReorderMode = (mode === 'with_slide') ? 'with_slide' : 'script_only';
+  const b1 = document.getElementById('btn-rmode-script');
+  const b2 = document.getElementById('btn-rmode-slide');
+  if (b1) b1.classList.toggle('active', partReorderMode === 'script_only');
+  if (b2) {
+    b2.classList.toggle('active', partReorderMode === 'with_slide');
+    b2.classList.toggle('with-slide', partReorderMode === 'with_slide');
+  }
+  showPptToast(partReorderMode === 'with_slide'
+    ? '🖼 슬라이드 포함 이동 모드 — ◀ 앞으로 / 뒤로 ▶ 또는 칩 드래그 시 슬라이드 화면과 스크립트가 함께 이동합니다.'
+    : '📝 스크립트만 이동 모드 — 슬라이드 화면은 유지하고 대본 순서만 앞뒤로 바꿉니다.');
+}
+
+function getActivePartForSlide(curNo) {
+  const parts = buildScriptParts();
+  return parts.find(p => curNo >= p.start && curNo <= p.end) || parts[0];
+}
+
+function onPartChipDragStart(ev, slideNo) {
+  partDragFromSlide = Number(slideNo);
+  try {
+    ev.dataTransfer.effectAllowed = 'move';
+    ev.dataTransfer.setData('text/plain', String(slideNo));
+  } catch (e) {}
+}
+
+function onPartChipDragOver(ev) {
+  ev.preventDefault();
+  if (ev.currentTarget) ev.currentTarget.classList.add('drag-over');
+}
+
+function onPartChipDragLeave(ev) {
+  if (ev.currentTarget) ev.currentTarget.classList.remove('drag-over');
+}
+
+function onPartChipDrop(ev, toSlide) {
+  ev.preventDefault();
+  if (ev.currentTarget) ev.currentTarget.classList.remove('drag-over');
+  const fromS = partDragFromSlide || Number(ev.dataTransfer?.getData('text/plain') || 0);
+  partDragFromSlide = 0;
+  if (!fromS || fromS === Number(toSlide)) return;
+  reorderSlideInPart(fromS, Number(toSlide));
+}
+
+function moveSlideInPart(delta) {
+  if (isSyncOn || isGuestCastMode) return;
+  const part = getActivePartForSlide(currentSlide);
+  const target = currentSlide + delta;
+  if (target < part.start || target > part.end) {
+    showPptToast(`내 파트 범위(${part.start}~${part.end}장) 안에서는 더 이상 이동할 수 없습니다.`, true);
+    return;
+  }
+  reorderSlideInPart(currentSlide, target);
+}
+
+async function reorderSlideInPart(fromSlide, toSlide) {
+  if (isSyncOn || isGuestCastMode || partReorderBusy) return;
+  const part = getActivePartForSlide(fromSlide);
+  if (toSlide < part.start || toSlide > part.end || fromSlide === toSlide) {
+    showPptToast(`내 파트 범위(${part.start}~${part.end}장) 안에서만 순서를 바꿀 수 있습니다.`, true);
+    return;
+  }
+  const mode = (partReorderMode === 'with_slide' && activeDeckType === 'custom') ? 'with_slide' : 'script_only';
+  const wasEditing = scriptEditActive;
+  partReorderBusy = true;
+  const pBtn = document.getElementById('btn-part-move-prev');
+  const nBtn = document.getElementById('btn-part-move-next');
+  if (pBtn) pBtn.disabled = true;
+  if (nBtn) nBtn.disabled = true;
+  try {
+    const r = await fetch('/api/ppt/action', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: 'reorder_part',
+        deck_id: activeDeckId,
+        from_slide: fromSlide,
+        to_slide: toSlide,
+        min_slide: part.start,
+        max_slide: part.end,
+        mode,
+        sync_shared: activeDeckId !== 'default',
+        actor: myName || currentPresenter || '팀원',
+      })
+    });
+    const d = await r.json();
+    if (!r.ok || d.status !== 'ok') {
+      showPptToast('순서 변경 실패: ' + (d.message || r.status), true);
+      return;
+    }
+    // 로컬 상태 즉시 동기화 (스크립트 + 슬라이드 포함 시 최신 덱 상태 폴링)
+    await loadDeckScripts(activeDeckId, true);
+    if (mode === 'with_slide') {
+      currentSlide = toSlide;
+      await pollPptState(true);
+      renderSlide(toSlide);
+    } else {
+      renderSlide(toSlide);
+    }
+    if (wasEditing) toggleScriptEditMode(true);
+    const arrow = Math.abs(fromSlide - toSlide) === 1 ? '↔' : '→';
+    showPptToast(mode === 'with_slide'
+      ? `🖼 슬라이드+스크립트 순서 변경: ${fromSlide}p ${arrow} ${toSlide}p (${part.label})`
+      : `📝 스크립트 순서 변경: ${fromSlide}p ${arrow} ${toSlide}p (슬라이드 유지)`);
+  } catch (e) {
+    showPptToast('순서 변경 중 네트워크 오류', true);
+  } finally {
+    partReorderBusy = false;
+    renderScriptPartBar(currentSlide);
+  }
+}
+
 function renderScriptPartBar(curNo) {
   if (isGuestCastMode || isSyncOn) return;
   const tabsEl = document.getElementById('script-part-tabs');
@@ -4943,9 +5121,18 @@ function renderScriptPartBar(curNo) {
     const hasText = Boolean(it && (it.text || '').trim());
     const ti = (it && it.title) ? (' · ' + it.title) : '';
     const isCur = i === curNo;
-    chips.push(`<button type="button" class="part-slide-chip ${hasText ? 'has-text' : ''} ${isCur ? 'current' : ''}" onclick="jumpToPartSlide(${i})" title="${i}장${escScriptHtml(ti)} (${hasText ? '작성됨' : '미작성'})">${i}p${hasText ? '✓' : '○'}</button>`);
+    chips.push(`<button type="button" draggable="true" ondragstart="onPartChipDragStart(event,${i})" ondragover="onPartChipDragOver(event)" ondragleave="onPartChipDragLeave(event)" ondrop="onPartChipDrop(event,${i})" class="part-slide-chip ${hasText ? 'has-text' : ''} ${isCur ? 'current' : ''}" onclick="jumpToPartSlide(${i})" title="${i}장${escScriptHtml(ti)} (${hasText ? '작성됨' : '미작성'}) · 드래그하여 파트 내 순서 변경">${i}p${hasText ? '✓' : '○'}</button>`);
   }
   stripEl.innerHTML = chips.join('');
+
+  const pBtn = document.getElementById('btn-part-move-prev');
+  const nBtn = document.getElementById('btn-part-move-next');
+  if (pBtn) pBtn.disabled = partReorderBusy || (curNo <= activePart.start);
+  if (nBtn) nBtn.disabled = partReorderBusy || (curNo >= activePart.end);
+  const slideModeBtn = document.getElementById('btn-rmode-slide');
+  if (slideModeBtn) {
+    slideModeBtn.style.display = (activeDeckType === 'custom') ? 'inline-block' : 'none';
+  }
 
   // 현재 슬라이드 칩이 보이도록 내부 스트립만 스크롤 (페이지/상위 레이아웃 이동 방지)
   const curChip = stripEl.querySelector('.part-slide-chip.current');
