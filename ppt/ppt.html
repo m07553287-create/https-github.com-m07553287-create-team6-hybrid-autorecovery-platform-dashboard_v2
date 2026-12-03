@@ -1432,6 +1432,53 @@
     border-color: #38bdf8;
     background: rgba(56, 189, 248, 0.08);
   }
+  /* ===== 발표 시간 관리: 진행 바 · 준비 화면(슬라이드 0) · 시간표 ===== */
+  .talk-bar { display:flex; align-items:center; gap:10px; padding:4px 12px; min-height:34px; background:#020617; border-bottom:1px solid #1e293b; font-size:12px; color:#cbd5e1; white-space:nowrap; overflow-x:auto; flex-shrink:0; }
+  .talk-bar .tb-phase { font-weight:800; padding:2px 8px; border-radius:999px; border:1px solid #334155; }
+  .talk-bar .tb-phase.idle { color:#94a3b8; } .talk-bar .tb-phase.ready { color:#fbbf24; border-color:#f59e0b; }
+  .talk-bar .tb-phase.live { color:#f87171; border-color:#ef4444; } .talk-bar .tb-phase.done { color:#a5b4fc; border-color:#6366f1; }
+  .talk-bar .tb-slide { font-weight:700; color:#e2e8f0; min-width:150px; overflow:hidden; text-overflow:ellipsis; }
+  .talk-bar .tb-track { position:relative; width:220px; height:14px; border-radius:7px; background:#1e293b; overflow:hidden; flex-shrink:0; }
+  .talk-bar .tb-fill { position:absolute; left:0; top:0; bottom:0; width:0; background:#10b981; transition:width .4s linear, background .3s; }
+  .talk-bar .tb-fill.warn { background:#f59e0b; } .talk-bar .tb-fill.over { background:#ef4444; }
+  .talk-bar .tb-track b { position:absolute; inset:0; text-align:center; font-size:10.5px; line-height:14px; color:#f8fafc; text-shadow:0 0 3px #000; }
+  .talk-bar .tb-chip { padding:2px 8px; border-radius:6px; background:#0f172a; border:1px solid #1e293b; font-variant-numeric:tabular-nums; }
+  .talk-bar .ok { color:#34d399; } .talk-bar .warn { color:#fbbf24; } .talk-bar .over { color:#f87171; } .talk-bar .fast { color:#60a5fa; }
+  .talk-bar .tb-sp { flex:1; }
+  .talk-bar button { font-size:11.5px; padding:4px 9px; border-radius:6px; border:1px solid #334155; background:#0f172a; color:#e2e8f0; cursor:pointer; font-weight:700; }
+  .talk-bar button.go { background:#065f46; border-color:#10b981; color:#ecfdf5; } .talk-bar button.stop { background:#7f1d1d; border-color:#ef4444; color:#fee2e2; }
+  .talk-bar button.prep { background:#78350f; border-color:#f59e0b; color:#fef3c7; }
+  body.zep-cast-mode .talk-bar, body.zep-clean-mode .talk-bar { display:none; }
+  .talk-standby { position:absolute; inset:0; z-index:60; display:none; flex-direction:column; align-items:center; justify-content:center; gap:14px; background:radial-gradient(circle at 50% 35%, #0f2a3d 0%, #020617 70%); color:#e2e8f0; text-align:center; padding:3%; }
+  .talk-standby.show { display:flex; }
+  .talk-standby .ts-kicker { font-size:clamp(11px,1.1vw,16px); letter-spacing:.2em; color:#38bdf8; font-weight:800; }
+  .talk-standby .ts-title { font-size:clamp(20px,2.8vw,44px); font-weight:900; }
+  .talk-standby .ts-sum { font-size:clamp(12px,1.2vw,18px); color:#94a3b8; }
+  .talk-standby .ts-parts { display:flex; flex-wrap:wrap; gap:8px; justify-content:center; max-width:92%; }
+  .talk-standby .ts-parts span { background:#0f172a; border:1px solid #1e3a5f; border-radius:8px; padding:5px 10px; font-size:clamp(11px,1vw,15px); }
+  .talk-standby .ts-people { display:flex; flex-wrap:wrap; gap:6px; justify-content:center; max-width:92%; font-size:clamp(11px,.95vw,14px); }
+  .talk-standby .ts-people span { padding:3px 9px; border-radius:999px; border:1px solid #334155; background:#0b1220; }
+  .talk-standby .ts-people span.on { border-color:#10b981; color:#6ee7b7; } .talk-standby .ts-people span.off { border-color:#ef4444; color:#fca5a5; }
+  .talk-standby .ts-go { font-size:clamp(14px,1.6vw,24px); padding:12px 34px; border-radius:12px; border:2px solid #10b981; background:#065f46; color:#ecfdf5; font-weight:900; cursor:pointer; }
+  .talk-standby .ts-go[disabled] { opacity:.45; cursor:not-allowed; }
+  body.zep-cast-mode .talk-standby .ts-go, body.zep-cast-mode .talk-standby .ts-note { display:none; }
+  #talk-modal .modal-card { max-width:1100px; width:94vw; }
+  .talk-table { width:100%; border-collapse:collapse; font-size:12px; font-variant-numeric:tabular-nums; }
+  .talk-table th, .talk-table td { border-bottom:1px solid #1e293b; padding:4px 6px; text-align:right; }
+  .talk-table th { color:#94a3b8; position:sticky; top:0; background:#0f172a; }
+  .talk-table td.l, .talk-table th.l { text-align:left; }
+  .talk-table tr.cur td { background:rgba(56,189,248,.12); }
+  .talk-table tr.part td { background:#0b1220; font-weight:800; color:#e2e8f0; }
+  .talk-table tr.total td { font-weight:900; color:#fbbf24; border-top:2px solid #334155; }
+  .talk-table input { width:56px; background:#020617; color:#e2e8f0; border:1px solid #334155; border-radius:4px; text-align:right; }
+  /* [⋯ 더보기] 드롭다운 — 상단 바가 overflow:hidden 이라 화면 기준(fixed)으로 띄운다 */
+  .more-menu { position:relative; }
+  .more-menu-pop { display:none; position:fixed; z-index:400; min-width:250px; max-height:80vh; overflow-y:auto; background:#0f172a; border:1px solid #334155; border-radius:10px; padding:6px; box-shadow:0 12px 32px rgba(0,0,0,.55); }
+  .more-menu-pop.show { display:flex; flex-direction:column; gap:2px; }
+  .more-menu-pop .mm-group { font-size:10.5px; color:#64748b; font-weight:800; padding:6px 8px 2px; letter-spacing:.05em; }
+  .more-menu-pop .mm-item { display:flex; align-items:center; gap:6px; width:100%; text-align:left; background:transparent; border:0; border-radius:6px; color:#e2e8f0; font-size:12.5px; font-weight:600; padding:7px 10px; cursor:pointer; text-decoration:none; white-space:nowrap; }
+  .more-menu-pop .mm-item:hover { background:#1e293b; }
+  #presenter-badge:hover { filter:brightness(1.15); }
 </style>
 </head>
 <body>
@@ -1439,22 +1486,15 @@
 <div class="app-container" id="app-container">
   <!-- 상단 회의실 컨트롤러 바 -->
   <header class="top-bar" id="top-bar">
+    <!-- 자주 쓰는 것: LIVE · 진행자 · 상태 / 이전·다음 / 스크립트 · 레이저 · 접속 현황 · 전체화면.  잘 안 쓰는 것은 [⋯ 더보기] 드롭다운 -->
     <div class="top-left">
-      <a class="nav-btn" href="/" style="text-decoration:none; padding:6px 9px;" title="FIGTEAM 관제 포털로 돌아가기">← 포털</a>
       <div class="room-title">
         <span>📊 라이브 PPT</span>
-        <span class="live-pill live-off" id="live-pill" onclick="toggleSyncMode()" title="클릭하여 LIVE ON(참여자 로딩 대기 후 전체 연동) ↔ LIVE OFF(개별 탐색·파트별 스크립트 수정) 전환">LIVE OFF</span>
+        <span class="live-pill live-off" id="live-pill" onclick="toggleSyncMode()" title="클릭: LIVE ON(참여자 로딩 대기 후 전체 연동) ↔ LIVE OFF(개별 탐색·스크립트 수정)">LIVE OFF</span>
       </div>
-      <!-- 자료 선택 & 업로드 버튼 -->
-      <button class="nav-btn" id="deck-selector-btn" onclick="openDeckModal()" style="background:#0f766e; border-color:#14b8a6; color:#fff;" title="발표할 자료를 선택하거나 전환합니다">📁 <span id="current-deck-label">자료: 기본 시연 덱</span> ▾</button>
-      <button class="nav-btn" onclick="openUploadModal()" style="background:#0369a1; border-color:#0284c7; color:#fff;" title="PPTX / PDF / 이미지 슬라이드 자료 업로드">📤 PPTX/PDF 업로드</button>
-
-      <div class="presenter-badge" id="presenter-badge">🎤 진행자: 이근규</div>
+      <div class="presenter-badge" id="presenter-badge" onclick="openPresenterModal()" style="cursor:pointer;" title="클릭해서 진행자 선택 — 내 순서일 때 슬라이드 제어권을 가져옵니다">🎤 진행자: 이근규</div>
       <div class="presenter-badge" id="cast-badge" onclick="if(this.dataset.nocast==='1')openZepCastWindow()" style="display:none; font-size:11.5px; cursor:pointer;" title="송출 화면 상태">📺 송출 확인 중…</div>
       <div class="presenter-badge" id="server-badge" style="background:rgba(100,116,139,0.18); border-color:#64748b; color:#cbd5e1; font-size:11.5px; cursor:help;" title="PPT 서버 이중화 상태 (1차 KT 워커 / 2차 s1)">🖥 서버 확인 중…</div>
-      <button class="nav-btn special" id="btn-take-presenter" onclick="openPresenterModal()" title="내 발표 순서일 때 진행자를 선택해 슬라이드 제어권을 가져옵니다">🎤 진행자 선택</button>
-      <button class="nav-btn" id="btn-lock-toggle" onclick="togglePresenterLock()" style="padding:6px 9px; font-size:11.5px;" title="진행자만 슬라이드 제어 / 누구나 제어 전환">🔒 진행자만</button>
-      <button class="nav-btn" id="btn-pace-mode" onclick="togglePaceMode()" style="padding:6px 9px; font-size:11.5px; background:rgba(16,185,129,0.16); border-color:#10b981; color:#34d399; font-weight:800;" title="느린 공유화면(ZEP·시청자) 기준으로 전원 동시 출발 및 발표자 속도 자동 맞춤">🐢 느린화면 기준</button>
     </div>
 
     <!-- 슬라이드 이전/다음 버튼 -->
@@ -1464,21 +1504,48 @@
       <button class="nav-btn primary" onclick="nextSlide()">다음 (→) ▶</button>
     </div>
 
-    <!-- 우측 도구: 동기화 모드, 레이저 포인터, ZEP 화면공유 모드 -->
     <div class="top-right">
       <button type="button" class="nav-btn" id="preload-status-badge" onclick="openReadinessModal()" style="font-size:11px; padding:5px 9px; font-weight:800; white-space:nowrap; display:none;" title="클릭하여 공유화면(ZEP)·참가자별 PPT 전체 통합 동기화 현황 확인"></button>
-      <button type="button" class="nav-btn primary" id="btn-force-sync-top" onclick="triggerUnifiedForceSync(false)" style="font-size:11px; padding:5px 9px; font-weight:800; white-space:nowrap;" title="현재 PPT의 모든 슬라이드·영상·화면을 공유화면(ZEP)과 전 참가자에게 즉시 강제 통합 동기화합니다">🔄 강제 통합 동기화</button>
       <span id="part-count-badge" style="font-size:11px; color:#94a3b8; font-weight:700; white-space:nowrap; cursor:pointer;" onclick="openReadinessModal()" title="현재 라이브 접속자 및 PPT 전체 동기화 현황 보기">👥 1명</span>
-      <button id="sync-mode-btn" class="sync-badge sync-off" onclick="toggleSyncMode()" title="기본은 LIVE OFF(개별·편집)입니다. LIVE ON 을 누르면 참여자 로딩 완료를 기다린 뒤 전체 연동됩니다">LIVE: OFF (개별·편집) 🔴</button>
-      <button id="laser-btn" class="laser-btn" onclick="toggleLaser()">🔴 레이저</button>
       <button type="button" id="btn-script-toggle" class="nav-btn" onclick="toggleScriptPane()" style="background:#0f3a4a; border-color:#38bdf8; color:#e0f2fe; font-size:11.5px; padding:6px 9px;" title="슬라이드 옆 발표 스크립트 패널 열기/숨기기 (S)">📜 스크립트</button>
-      <button class="nav-btn" onclick="copyZepCastUrl()" style="background:#4c1d95; border-color:#7c3aed; color:#e9d5ff; font-size:11.5px; padding:6px 9px;" title="ZEP 임베드/화면공유용 수신 전용 URL(?view=zep)을 복사합니다">🔗 ZEP 링크</button>
-      <button class="nav-btn" onclick="configureWebEmbed()" style="background:#0f3340; border-color:#19b8c4; color:#7fe3ea; font-size:11.5px; padding:6px 9px;" title="현재 슬라이드에 웹 시연 페이지(예: /term/?scenario=os_demo)를 연결합니다. ZEP 수신창이 iframe 으로 띄웁니다">🖥 웹 시연</button>
-      <button class="nav-btn" onclick="openZepCastWindow()" style="background:#7c3aed; border-color:#8b5cf6; color:#fff; font-weight:800;" title="메뉴와 헤더가 완전히 제거된 ZEP 전체화면 수신 전용 창을 엽니다">📺 ZEP 수신창</button>
-      <button class="nav-btn zep" onclick="toggleZepMode()" title="현재 창에서 상하단 바를 숨깁니다 (H)">🖥️ 클린뷰</button>
+      <button id="laser-btn" class="laser-btn" onclick="toggleLaser()">🔴 레이저</button>
       <button class="nav-btn" onclick="toggleFullscreen()" style="padding:5px 9px;" title="브라우저 전체화면 (F)">⛶</button>
+      <div class="more-menu" id="more-menu">
+        <button type="button" class="nav-btn" id="more-menu-btn" onclick="toggleMoreMenu(event)" title="자주 안 쓰는 기능: 자료·업로드·잠금·페이싱·동기화·ZEP·웹 시연·클린뷰·포털" aria-haspopup="true" aria-expanded="false">⋯ 더보기 ▾</button>
+        <div class="more-menu-pop" id="more-menu-pop" role="menu" onclick="if(event.target.closest('.mm-item'))closeMoreMenu()">
+          <div class="mm-group">자료</div>
+          <button class="mm-item" id="deck-selector-btn" onclick="openDeckModal()" title="발표할 자료를 선택하거나 전환합니다">📁 <span id="current-deck-label">자료: 기본 시연 덱</span> ▾</button>
+          <button class="mm-item" onclick="openUploadModal()" title="PPTX / PDF / 이미지 슬라이드 자료 업로드">📤 PPTX/PDF 업로드</button>
+          <div class="mm-group">진행 제어</div>
+          <button class="mm-item" id="btn-lock-toggle" onclick="togglePresenterLock()" title="진행자만 슬라이드 제어 / 누구나 제어 전환">🔒 진행자만</button>
+          <button class="mm-item" id="btn-pace-mode" onclick="togglePaceMode()" title="느린 공유화면(ZEP·시청자) 기준으로 전원 동시 출발 및 발표자 속도 자동 맞춤">🐢 느린화면 기준</button>
+          <button type="button" class="mm-item" id="btn-force-sync-top" onclick="triggerUnifiedForceSync(false)" title="현재 PPT의 모든 슬라이드·영상·화면을 공유화면(ZEP)과 전 참가자에게 즉시 강제 통합 동기화합니다">🔄 강제 통합 동기화</button>
+          <div class="mm-group">ZEP · 송출</div>
+          <button class="mm-item" onclick="openZepCastWindow()" title="메뉴와 헤더가 완전히 제거된 ZEP 전체화면 수신 전용 창을 엽니다">📺 ZEP 수신창</button>
+          <button class="mm-item" onclick="copyZepCastUrl()" title="ZEP 임베드/화면공유용 수신 전용 URL(?view=zep)을 복사합니다">🔗 ZEP 링크</button>
+          <button class="mm-item" onclick="configureWebEmbed()" title="현재 슬라이드에 웹 시연 페이지(예: /term/?scenario=os_demo)를 연결합니다. ZEP 수신창이 iframe 으로 띄웁니다">🖥 웹 시연</button>
+          <button class="mm-item" onclick="toggleZepMode()" title="현재 창에서 상하단 바를 숨깁니다 (H)">🖥️ 클린뷰</button>
+          <div class="mm-group">이동</div>
+          <a class="mm-item" href="/" title="FIGTEAM 관제 포털로 돌아가기">← 포털</a>
+        </div>
+      </div>
     </div>
   </header>
+
+  <!-- 발표 시간 관리 바: 슬라이드 적정 시간 진행률 · 파트 · 전체 예상 · 실제 경과 -->
+  <div class="talk-bar" id="talk-bar">
+    <span class="tb-phase idle" id="tb-phase">⏱ 연습</span>
+    <span class="tb-slide" id="tb-slide">-</span>
+    <div class="tb-track" title="이 슬라이드 적정 시간 대비 경과"><div class="tb-fill" id="tb-fill"></div><b id="tb-track-txt">0:00 / 0:00</b></div>
+    <span class="tb-chip" id="tb-state">-</span>
+    <span class="tb-chip" id="tb-part" title="현재 파트 실제 경과 / 적정 합계">파트 -</span>
+    <span class="tb-chip" id="tb-total" title="발표 시작 후 실제 경과 / 전체 예상 시간">전체 -</span>
+    <span class="tb-chip" id="tb-pace" title="지금까지 계획 대비 (느림 + / 빠름 −)">-</span>
+    <span class="tb-chip" id="tb-eta" title="이대로 가면 끝나는 시점">-</span>
+    <span class="tb-sp"></span>
+    <span id="tb-actions"></span>
+    <button type="button" onclick="openTalkModal()" title="파트별·슬라이드별 적정/실제 시간표">📋 시간표</button>
+  </div>
 
   <!-- ZEP 공유 모드 가동 중 플로팅 알림 뱃지 -->
   <div class="zep-badge" onclick="toggleZepMode()" title="클릭하면 일반 뷰로 복귀합니다">
@@ -1494,6 +1561,8 @@
           <!-- JS로 현재 슬라이드 동적 렌더링 -->
         </div>
         <div class="ppt-web-layer" id="ppt-web-layer"></div>
+        <div class="talk-standby" id="talk-standby"></div>
+
         <div class="ppt-web-panel" id="ppt-web-panel"></div>
         <div class="ppt-yt-ctrl" id="ppt-yt-ctrl" onclick="event.stopPropagation()" ondblclick="event.stopPropagation()">
           <div class="ytc-row">
@@ -1644,6 +1713,22 @@
     <div class="ag-title" id="audio-gate-title">클릭해서 입장 (소리 켜기)</div>
     <div class="ag-sub" id="audio-gate-sub">브라우저는 화면을 한 번 클릭하기 전에는 영상 소리를 막습니다.<br>한 번만 누르면 진행자가 재생하는 영상이 소리와 함께 함께 재생됩니다.</div>
     <div class="ag-btn">▶ 입장하기</div>
+  </div>
+</div>
+
+<!-- 발표 시간표 모달 -->
+<div class="modal-overlay" id="talk-modal" onclick="if(event.target===this)closeTalkModal()">
+  <div class="modal-card modal-lg">
+    <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; margin-bottom:10px;">
+      <div class="modal-title" style="margin:0; color:#38bdf8;">📋 발표 시간표 — 적정 시간 · 실제 진행</div>
+      <div style="display:flex; align-items:center; gap:8px; font-size:12px; color:#94a3b8;">
+        말하기 속도 <input type="number" id="talk-wpm" min="60" max="200" step="5" style="width:60px;" onchange="setTalkWpm(this.value)"> 어절/분
+        <button type="button" class="nav-btn" onclick="closeTalkModal()" style="padding:4px 8px;">✕</button>
+      </div>
+    </div>
+    <div id="talk-modal-sum" style="font-size:12.5px; color:#e2e8f0; margin-bottom:8px;"></div>
+    <div style="max-height:62vh; overflow-y:auto;"><table class="talk-table" id="talk-table"></table></div>
+    <div style="font-size:11px; color:#64748b; margin-top:8px;">적정 시간 = 스크립트 어절 수 ÷ 말하기 속도 + 영상·웹 시연 길이. 스크립트가 비어 있는 장은 30초로 추정(*), 진행 지시(→)만 있는 장은 전환 3초. 영상 길이는 재생하면 자동으로 채워지고, 칸에 직접 넣을 수도 있습니다.</div>
   </div>
 </div>
 
@@ -2150,6 +2235,7 @@ function updatePreloadBadge() {
   const isCustom = (activeDeckType === 'custom' && customSlides && customSlides.length > 0);
   if (!isCustom && !mp4s.length) {
     badge.style.display = 'none';
+    { const pc = document.getElementById('part-count-badge'); if (pc) pc.style.display = ''; }
     return;
   }
   const rs = lastReadinessSummary;
@@ -2159,6 +2245,7 @@ function updatePreloadBadge() {
     ? Math.round(mineS.spct * 0.5 + mineV.vpct * 0.5)
     : (mineS.stotal > 0 ? mineS.spct : mineV.vpct);
   badge.style.display = 'inline-flex';
+  { const pc = document.getElementById('part-count-badge'); if (pc) pc.style.display = 'none'; }
   badge.style.alignItems = 'center';
   badge.style.gap = '4px';
 
@@ -3985,6 +4072,10 @@ async function goToSlide(num, userInitiated = false) {
   // 게스트 수신 모드에서는 사용자 직접 조작 차단 (오직 원격 수신만 반영)
   if (isGuestCastMode && userInitiated) return;
 
+  if (userInitiated && talkState.phase === 'ready') {
+    showPptToast('슬라이드 0(발표 준비) 고정 중입니다. [▶ 발표 시작]을 누르면 전원 1번 슬라이드부터 시작합니다.', true);
+    return;
+  }
   if (userInitiated) {
     // LIVE OFF(개별 탐색) 모드에서는 진행자 잠금·서버 이동 없이 내 화면만 자유롭게 탐색(파트별 스크립트 수정용)
     if (!isSyncOn) {
@@ -4744,6 +4835,10 @@ function toggleSyncMode(forceOn) {
     return;
   }
   const wantOn = (typeof forceOn === 'boolean') ? forceOn : !isSyncOn;
+  if (!wantOn && (talkState.phase === 'ready' || talkState.phase === 'live')) {
+    showPptToast('발표 ' + (talkState.phase === 'ready' ? '준비' : '중') + '에는 LIVE ON 으로 고정됩니다. 끝내려면 [■ 발표 종료] 또는 [준비 취소]를 누르세요.', true);
+    return;
+  }
   if (wantOn) {
     if (isSyncOn) return;
     startLiveOnWait();
@@ -4852,6 +4947,317 @@ window.addEventListener('keydown', (e) => {
   }
 });
 
+// =====================================================================
+// 발표 시간 관리 — 슬라이드별 적정 시간 진행 바 · 파트 합계 · 전체 예상 · 실제 경과
+// 서버 상태 talk: idle(연습) / ready(발표 준비: 전원 LIVE ON + 슬라이드 0 고정) / live(발표 중) / done(종료)
+// =====================================================================
+let talkState = { phase: 'idle', rev: -1, log: [], durs: {}, wpm: 110, started_at: 0, ended_at: 0 };
+let talkLastPhase = '';
+let talkLocalSlide = 0, talkLocalSince = Date.now();
+const TALK_EMPTY_SEC = 30, TALK_DIRECTION_SEC = 3, TALK_WEB_DEFAULT_SEC = 60;
+const talkDurSent = {};
+
+function talkFmt(sec) {
+  const neg = sec < 0; sec = Math.abs(Math.round(sec));
+  return (neg ? '-' : '') + Math.floor(sec / 60) + ':' + String(sec % 60).padStart(2, '0');
+}
+function talkCleanText(t) {
+  t = String(t || '').replace(/\*\*|[“”"]/g, '');
+  t = t.split('\n').filter(l => !l.trim().startsWith('→')).join('\n');
+  t = t.replace(/([A-Za-z0-9])\(([가-힣·\s]+)\)/g, '$1');
+  t = t.replace(/\(\s*스킵\s*→\s*\)/g, '');
+  t = t.trim();
+  return t === 'test' ? '' : t;
+}
+function talkSlideHasWeb(no) {
+  if (webEmbedMap && webEmbedMap[String(no)]) return true;
+  return (webSlots || []).some(s => Number(s && s.slide) === no);
+}
+function talkSlideHasMedia(no) {
+  return (deckMedia || []).some(m => Number(m.slide) === no) || talkSlideHasWeb(no);
+}
+// 슬라이드 적정 시간 {sec, words, speech, media, est}
+function talkTarget(no) {
+  const it = scriptMap[String(no)] || {};
+  const raw = String(it.text || '').trim();
+  const words = talkCleanText(raw).split(/\s+/).filter(Boolean).length;
+  const wpm = Number(talkState.wpm || 110);
+  const speech = words / wpm * 60;
+  let media = Number((talkState.durs || {})[String(no)] || 0);
+  if (!media && talkSlideHasWeb(no)) media = TALK_WEB_DEFAULT_SEC;
+  let sec = speech + media, est = false;
+  if (!words && !media) {
+    if (!raw || raw === 'test') { sec = TALK_EMPTY_SEC; est = true; }
+    else sec = TALK_DIRECTION_SEC;
+  }
+  return { sec, words, speech, media, est, mediaPending: talkSlideHasMedia(no) && !media };
+}
+function talkParts() {
+  try { const p = buildScriptParts(); if (p && p.length) return p; } catch (e) {}
+  return [{ id: 'all', label: '전체', start: 1, end: totalSlides }];
+}
+function talkPartOf(no) { return talkParts().find(p => no >= p.start && no <= p.end) || null; }
+function talkNow() { return estServerNow(); }
+
+// 발표 기록(log)으로 슬라이드별 최초 진입(시작 기준 초)·체류 합계 계산
+function talkActual() {
+  const t = talkState, first = {}, spent = {};
+  if (!(t.phase === 'live' || t.phase === 'done') || !t.started_at) return { first, spent, elapsed: 0, curSince: 0 };
+  const lg = t.log || [], endT = t.phase === 'done' ? (t.ended_at || talkNow()) : talkNow();
+  for (let i = 0; i < lg.length; i++) {
+    const s = Number(lg[i][0]), at = Number(lg[i][1]);
+    if (!s) continue;
+    const nx = i + 1 < lg.length ? Number(lg[i + 1][1]) : endT;
+    if (!(s in first)) first[s] = at - t.started_at;
+    spent[s] = (spent[s] || 0) + Math.max(0, nx - at);
+  }
+  const last = lg.length ? lg[lg.length - 1] : null;
+  const curSince = (t.phase === 'live' && last && Number(last[0])) ? Math.max(0, talkNow() - Number(last[1])) : 0;
+  return { first, spent, elapsed: Math.max(0, endT - t.started_at), curSince };
+}
+function talkJudge(spentSec, target) {
+  if (target < 5) return { cls: '', txt: '전환' };
+  if (spentSec > target * 1.15) return { cls: 'over', txt: '느림 +' + talkFmt(spentSec - target) };
+  if (spentSec < target * 0.7) return { cls: 'fast', txt: '빠름 −' + talkFmt(target - spentSec) };
+  return { cls: 'ok', txt: '적정' };
+}
+function talkTotals() {
+  let total = 0; const per = {};
+  for (let i = 1; i <= totalSlides; i++) { per[i] = talkTarget(i); total += per[i].sec; }
+  return { total, per };
+}
+
+function renderTalkBar() {
+  const bar = document.getElementById('talk-bar');
+  if (!bar || isGuestCastMode) return;
+  const t = talkState, cur = currentSlide, tt = talkTotals(), tg = tt.per[cur] || { sec: 0 };
+  const act = talkActual();
+  const live = t.phase === 'live';
+  if (cur !== talkLocalSlide) { talkLocalSlide = cur; talkLocalSince = Date.now(); }
+  if (t.phase === 'ready') talkLocalSince = Date.now();
+  const el = live ? act.curSince : (Date.now() - talkLocalSince) / 1000;
+  const ph = document.getElementById('tb-phase');
+  ph.className = 'tb-phase ' + (t.phase || 'idle');
+  ph.innerText = { idle: '⏱ 연습', ready: '🎬 발표 준비', live: '🔴 발표 중', done: '🏁 종료' }[t.phase] || '⏱ 연습';
+  const it = scriptMap[String(cur)] || {};
+  document.getElementById('tb-slide').innerText = (t.phase === 'ready' ? '슬라이드 0 (대기)' : cur + '장 · ' + (it.speaker || '-'));
+  const ratio = tg.sec > 0 ? el / tg.sec : 0;
+  const fill = document.getElementById('tb-fill');
+  fill.style.width = Math.min(100, ratio * 100) + '%';
+  fill.className = 'tb-fill' + (ratio > 1.15 ? ' over' : ratio > 0.9 ? ' warn' : '');
+  document.getElementById('tb-track-txt').innerText = talkFmt(el) + ' / ' + talkFmt(tg.sec) + (tg.est ? '*' : '');
+  const st = document.getElementById('tb-state');
+  if (t.phase === 'ready') { st.className = 'tb-chip'; st.innerText = '발표 시작 대기'; }
+  else if (ratio > 1.15) { st.className = 'tb-chip over'; st.innerText = '느림 +' + talkFmt(el - tg.sec); }
+  else if (ratio > 0.9) { st.className = 'tb-chip warn'; st.innerText = '곧 넘길 때'; }
+  else { st.className = 'tb-chip ok'; st.innerText = '적정 (남은 ' + talkFmt(tg.sec - el) + ')'; }
+
+  // 파트
+  const part = talkPartOf(cur);
+  if (part) {
+    let pT = 0, pA = 0;
+    for (let i = part.start; i <= part.end; i++) { pT += (tt.per[i] || { sec: 0 }).sec; pA += act.spent[i] || 0; }
+    document.getElementById('tb-part').innerText = '파트 ' + part.label + ' ' + (live || t.phase === 'done' ? talkFmt(pA) + ' / ' : '') + talkFmt(pT);
+  }
+  // 전체 · 페이스 · 종료 예상
+  const totEl = document.getElementById('tb-total'), paceEl = document.getElementById('tb-pace'), etaEl = document.getElementById('tb-eta');
+  let before = 0, after = 0;
+  for (let i = 1; i < cur; i++) before += tt.per[i].sec;
+  for (let i = cur + 1; i <= totalSlides; i++) after += tt.per[i].sec;
+  if (live || t.phase === 'done') {
+    totEl.innerText = '전체 ' + talkFmt(act.elapsed) + ' / 예상 ' + talkFmt(tt.total);
+    const delta = act.elapsed - (before + Math.min(el, tg.sec));
+    paceEl.className = 'tb-chip ' + (Math.abs(delta) <= 10 ? 'ok' : delta > 0 ? 'over' : 'fast');
+    paceEl.innerText = Math.abs(delta) <= 10 ? '계획대로' : (delta > 0 ? '느림 +' + talkFmt(delta) : '빠름 −' + talkFmt(-delta));
+    const eta = t.phase === 'done' ? act.elapsed : act.elapsed + Math.max(0, tg.sec - el) + after;
+    etaEl.className = 'tb-chip';
+    etaEl.innerText = (t.phase === 'done' ? '실제 총 ' : '종료 예상 ') + talkFmt(eta);
+  } else {
+    totEl.innerText = '전체 예상 ' + talkFmt(tt.total);
+    paceEl.className = 'tb-chip'; paceEl.innerText = '여기까지 ' + talkFmt(before);
+    etaEl.className = 'tb-chip'; etaEl.innerText = '남은 ' + talkFmt(after + tg.sec);
+  }
+  // 단계별 버튼
+  const btns = {
+    idle: '<button type="button" class="prep" onclick="talkAction(\'talk_prepare\')" title="전원 LIVE ON + 슬라이드 0(대기 화면) 고정">🎬 발표 준비</button>',
+    ready: '<button type="button" class="go" onclick="talkStart()">▶ 발표 시작</button> <button type="button" onclick="talkAction(\'talk_reset\')">준비 취소</button>',
+    live: '<button type="button" class="stop" onclick="talkEnd()">■ 발표 종료</button>',
+    done: '<button type="button" class="prep" onclick="talkAction(\'talk_prepare\')">🎬 다시 준비</button> <button type="button" onclick="talkAction(\'talk_reset\')">↺ 초기화</button>',
+  };
+  const a = document.getElementById('tb-actions');
+  const html = btns[t.phase] || btns.idle;
+  if (a._html !== html) { a.innerHTML = html; a._html = html; }
+}
+
+// 슬라이드 0: 발표 준비 대기 화면 (ZEP 수신창 포함 전원 동일)
+function renderTalkStandby() {
+  const el = document.getElementById('talk-standby');
+  if (!el) return;
+  const show = talkState.phase === 'ready';
+  el.classList.toggle('show', show);
+  if (!show) { el._html = ''; return; }
+  const tt = talkTotals();
+  const hasScripts = Object.keys(scriptMap || {}).length > 0;
+  const parts = talkParts().map(p => {
+    let s = 0; for (let i = p.start; i <= p.end; i++) s += (tt.per[i] || { sec: 0 }).sec;
+    return '<span>' + cfgEscPpt(p.label) + ' <b>' + talkFmt(s) + '</b></span>';
+  }).join('');
+  const rs = lastReadinessSummary || {}, ppl = (rs.participants || []);
+  const liveCnt = ppl.filter(p => p.live).length, readyCnt = ppl.filter(p => p.synced).length;
+  const people = ppl.map(p => '<span class="' + (p.live ? 'on' : 'off') + '">' + (p.live ? '🟢 ' : '🔴 ') + cfgEscPpt(p.name) +
+    (p.role === 'zep' ? ' (송출)' : '') + ' · ' + (p.all_pct != null ? p.all_pct : 0) + '%</span>').join('');
+  const html =
+    '<div class="ts-kicker">SLIDE 0 · 발표 준비</div>' +
+    '<div class="ts-title">곧 발표를 시작합니다</div>' +
+    (!hasScripts ? '' : '<div class="ts-sum">전체 예상 <b style="color:#fbbf24">' + talkFmt(tt.total) + '</b> · ' + totalSlides + '장 · 말하기 ' + (talkState.wpm || 110) + '어절/분' +
+      (talkState.prepared_by ? ' · 준비: ' + cfgEscPpt(talkState.prepared_by) : '') + '</div>' +
+      '<div class="ts-parts">' + parts + '</div>') +
+    '<div class="ts-sum">LIVE ON <b style="color:' + (liveCnt === ppl.length && ppl.length ? '#34d399' : '#f87171') + '">' + liveCnt + '/' + ppl.length + '</b> · 로딩 완료 ' + readyCnt + '/' + ppl.length + '</div>' +
+    '<div class="ts-people">' + (people || '<span>접속자 확인 중…</span>') + '</div>' +
+    '<button type="button" class="ts-go" onclick="talkStart()">▶ 발표 시작 — 누른 사람이 진행자, 전원 1번 슬라이드</button>' +
+    '<div class="ts-note ts-sum" style="font-size:12px;">LIVE OFF 인 참여자는 준비 단계에서 자동으로 LIVE ON 으로 바뀝니다.</div>';
+  if (el._html !== html) { el.innerHTML = html; el._html = html; }
+}
+
+async function talkAction(action, extra) {
+  try {
+    const r = await fetch('/api/ppt/action', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(Object.assign({ action, actor: myName || currentPresenter || '발표자' }, extra || {})) });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok || d.status !== 'ok') { showPptToast('⚠ ' + (d.message || '요청 실패'), true); return false; }
+    pollPptState(true);
+    return true;
+  } catch (e) { showPptToast('⚠ 서버 연결 실패', true); return false; }
+}
+function talkStart() {
+  if (!myName) { showPptToast('먼저 [🎤 진행자 선택]에서 이름을 정해 주세요. 시작한 사람이 진행자가 됩니다.', true); openPresenterModal(); return; }
+  const rs = lastReadinessSummary || {}, ppl = rs.participants || [];
+  const off = ppl.filter(p => !p.live).map(p => p.name);
+  if (off.length && !window.confirm('아직 LIVE OFF: ' + off.join(', ') + '\n그래도 발표를 시작할까요?')) return;
+  talkAction('talk_start');
+}
+function talkEnd() {
+  if (!window.confirm('발표를 종료하고 실제 소요 시간을 확정할까요?')) return;
+  talkAction('talk_end');
+}
+function setTalkWpm(v) { talkAction('talk_wpm', { wpm: Number(v) || 110 }); }
+function setTalkDur(no, v) { talkAction('talk_dur', { slide: no, sec: Number(v) || 0 }); }
+
+// 서버 talk 상태 반영 — 준비/발표 중에는 전원 LIVE ON 고정
+function applyTalkState(t) {
+  if (!t || typeof t !== 'object') return;
+  talkState = Object.assign({ log: [], durs: {}, wpm: 110 }, t);
+  const ph = talkState.phase || 'idle';
+  const changed = ph !== talkLastPhase;
+  const first = talkLastPhase === '';
+  talkLastPhase = ph;
+  if ((ph === 'ready' || ph === 'live') && !isGuestCastMode) {
+    if (!isSyncOn) {
+      liveWaitActive = false;
+      isSyncOn = true;
+      const m = document.getElementById('live-wait-modal'); if (m) m.style.display = 'none';
+      if (scriptEditActive) toggleScriptEditMode(false);
+      applySyncModeUi();
+      if (!first || ph === 'ready') showPptToast(ph === 'ready' ? '🎬 발표 준비 — LIVE ON 으로 고정했습니다 (슬라이드 0 대기).' : '🔴 발표 중 — LIVE ON 으로 고정했습니다.');
+    }
+  }
+  if (changed && !first && !isGuestCastMode) {
+    if (ph === 'live') { showPptToast('▶ ' + (talkState.started_by || '진행자') + ' 님이 발표를 시작했습니다. 시간 측정 시작.'); if (currentSlide !== 1) renderSlide(1); }
+    if (ph === 'done') { showPptToast('🏁 발표 종료 — 실제 총 ' + talkFmt(talkActual().elapsed) + ' (📋 시간표에서 확인)'); }
+  }
+  renderTalkStandby();
+  renderTalkBar();
+  const modal = document.getElementById('talk-modal');
+  if (modal && modal.style.display === 'flex') renderTalkTable();
+}
+
+// 영상 길이 자동 수집 (재생 중인 YouTube / 동영상 → 서버 durs)
+function talkCollectMediaDur() {
+  if (isGuestCastMode) return;
+  const no = currentSlide;
+  if ((talkState.durs || {})[String(no)] || talkDurSent[no]) return;
+  let dur = 0;
+  try {
+    Object.values(ytPlayers || {}).forEach(e => {
+      if (e && e.m && Number(e.m.slide) === no && e.player && e.player.getDuration) dur = Math.max(dur, Number(e.player.getDuration() || 0));
+    });
+  } catch (e) {}
+  document.querySelectorAll('#slide-content video').forEach(v => { if (isFinite(v.duration)) dur = Math.max(dur, v.duration); });
+  if (dur > 1) { talkDurSent[no] = true; setTalkDur(no, Math.round(dur)); }
+}
+
+function openTalkModal() {
+  const m = document.getElementById('talk-modal'); if (!m) return;
+  document.getElementById('talk-wpm').value = talkState.wpm || 110;
+  m.style.display = 'flex';
+  renderTalkTable();
+}
+function closeTalkModal() { const m = document.getElementById('talk-modal'); if (m) m.style.display = 'none'; }
+
+function renderTalkTable() {
+  const tb = document.getElementById('talk-table'); if (!tb) return;
+  if (document.activeElement && tb.contains(document.activeElement)) return; // 입력 중에는 다시 그리지 않음
+  const tt = talkTotals(), act = talkActual(), hasActual = talkState.phase === 'live' || talkState.phase === 'done';
+  let rows = '<tr><th>장</th><th class="l">발표자 · 제목</th><th>어절</th><th>영상(초)</th><th>적정</th><th>누적 계획</th><th>최초 진입</th><th>실제</th><th>판정</th></tr>';
+  let cum = 0, wSum = 0, aSum = 0;
+  talkParts().forEach(p => {
+    let pT = 0, pW = 0, pA = 0;
+    for (let i = p.start; i <= p.end; i++) { pT += tt.per[i].sec; pW += tt.per[i].words; pA += act.spent[i] || 0; }
+    const pDone = talkState.phase === 'done' || (hasActual && currentSlide > p.end);
+    const pj = pDone && pA > 0 ? talkJudge(pA, pT) : (hasActual && pA > 0 ? { cls: '', txt: '진행 중' } : { cls: '', txt: '' });
+    rows += '<tr class="part"><td></td><td class="l">' + cfgEscPpt(p.label) + ' (' + p.start + '~' + p.end + '장)</td><td>' + pW + '</td><td></td><td>' + talkFmt(pT) +
+      '</td><td></td><td>' + (hasActual && (p.start in act.first) ? talkFmt(act.first[p.start]) : '') + '</td><td>' + (hasActual ? talkFmt(pA) : '') +
+      '</td><td class="' + pj.cls + '">' + pj.txt + '</td></tr>';
+    for (let i = p.start; i <= p.end; i++) {
+      const g = tt.per[i], it = scriptMap[String(i)] || {}, sp = act.spent[i] || 0;
+      cum += g.sec; wSum += g.words; aSum += sp;
+      const inProg = talkState.phase === 'live' && i === currentSlide;
+      const j = inProg ? { cls: '', txt: '진행 중' } : (hasActual && sp > 0 ? talkJudge(sp, g.sec) : { cls: '', txt: '' });
+      const mediaCell = talkSlideHasMedia(i)
+        ? '<input type="number" min="0" max="1800" value="' + (Number((talkState.durs || {})[String(i)] || 0) || '') + '" placeholder="' + (talkSlideHasWeb(i) ? TALK_WEB_DEFAULT_SEC : '?') + '" onchange="setTalkDur(' + i + ', this.value)">'
+        : '';
+      rows += '<tr' + (i === currentSlide ? ' class="cur"' : '') + '><td>' + i + '</td><td class="l">' + cfgEscPpt((it.speaker || '-') + ' · ' + (it.title || '')).slice(0, 60) +
+        '</td><td>' + g.words + '</td><td>' + mediaCell + '</td><td>' + talkFmt(g.sec) + (g.est ? '*' : '') + '</td><td>' + talkFmt(cum) +
+        '</td><td>' + (hasActual && (i in act.first) ? talkFmt(act.first[i]) : '') + '</td><td>' + (hasActual && sp ? talkFmt(sp) : '') +
+        '</td><td class="' + j.cls + '">' + j.txt + '</td></tr>';
+    }
+  });
+  rows += '<tr class="total"><td></td><td class="l">총 예상 시간</td><td>' + wSum + '</td><td></td><td>' + talkFmt(tt.total) + '</td><td></td><td></td><td>' +
+    (hasActual ? talkFmt(act.elapsed) : '') + '</td><td>' + (talkState.phase === 'done' ? talkJudge(act.elapsed, tt.total).txt : (hasActual ? '진행 중' : '')) + '</td></tr>';
+  tb.innerHTML = rows.replace(/<td class="(ok|over|fast)">/g, '<td style="color:var(--tc-$1)">');
+  tb.style.setProperty('--tc-ok', '#34d399'); tb.style.setProperty('--tc-over', '#f87171'); tb.style.setProperty('--tc-fast', '#60a5fa');
+  const t = talkState;
+  const est = Object.values(tt.per).filter(g => g.est).length, pend = Object.values(tt.per).filter(g => g.mediaPending).length;
+  document.getElementById('talk-modal-sum').innerHTML =
+    '상태 <b>' + ({ idle: '연습', ready: '발표 준비', live: '발표 중', done: '종료' }[t.phase] || '연습') + '</b>' +
+    (t.started_at ? ' · 시작 ' + new Date(t.started_at * 1000).toLocaleTimeString('ko-KR') + ' (' + cfgEscPpt(t.started_by || '') + ')' : '') +
+    ' · 총 예상 <b style="color:#fbbf24">' + talkFmt(tt.total) + '</b>' + (hasActual ? ' · 실제 <b>' + talkFmt(act.elapsed) + '</b>' : '') +
+    (est ? ' · 스크립트 미작성 ' + est + '장(30초 추정)' : '') + (pend ? ' · 영상 길이 미확인 ' + pend + '장' : '');
+}
+
+setInterval(() => { try { renderTalkBar(); talkCollectMediaDur(); } catch (e) {} }, 500);
+
+
+// [⋯ 더보기] 드롭다운
+function closeMoreMenu() {
+  const pop = document.getElementById('more-menu-pop'), btn = document.getElementById('more-menu-btn');
+  if (pop) pop.classList.remove('show');
+  if (btn) btn.setAttribute('aria-expanded', 'false');
+}
+function toggleMoreMenu(ev) {
+  if (ev) ev.stopPropagation();
+  const pop = document.getElementById('more-menu-pop'), btn = document.getElementById('more-menu-btn');
+  if (!pop || !btn) return;
+  if (pop.classList.contains('show')) { closeMoreMenu(); return; }
+  pop.classList.add('show');
+  const r = btn.getBoundingClientRect();
+  pop.style.top = (r.bottom + 6) + 'px';
+  pop.style.left = Math.max(8, Math.min(window.innerWidth - pop.offsetWidth - 8, r.right - pop.offsetWidth)) + 'px';
+  btn.setAttribute('aria-expanded', 'true');
+}
+document.addEventListener('click', (e) => { if (!e.target.closest('#more-menu')) closeMoreMenu(); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeMoreMenu(); });
+window.addEventListener('resize', closeMoreMenu);
 // 실시간 서버 상태 폴링 (중복 폴링 방지 + 공유화면 PPT 전체 통합 준비 현황 보고 + 원격 강제 통합 동기화 수신)
 let pollInFlight = false;
 async function pollPptState(forceFromSync = false) {
@@ -4880,6 +5286,7 @@ async function pollPptState(forceFromSync = false) {
       mplay: String(tel.mplay),
       mslide: String(tel.mslide),
       diag: getMediaDiag(),
+      live: (isSyncOn || isGuestCastMode) ? '1' : '0',
     });
     const t0 = performance.now();
     const res = await fetch('/api/ppt/state?' + q.toString(), { cache: 'no-store' });
@@ -4982,6 +5389,7 @@ async function pollPptState(forceFromSync = false) {
     }
     applyWebSync(d);
     applyRemoteYtSettings(d);
+    applyTalkState(d.talk);
     if (!isGuestCastMode) {
       const sRev = Number(d.scripts_rev || 0);
       if (sRev !== lastScriptsRev || activeDeckId !== loadedScriptsDeckId) {
@@ -5043,6 +5451,7 @@ function connectPptSse() {
         }
         applyWebSync(d);
         applyRemoteYtSettings(d);
+        if (d.talk) applyTalkState(d.talk);
         if (!isGuestCastMode && typeof d.scripts_rev === 'number' && d.scripts_rev !== lastScriptsRev) {
           loadDeckScripts(activeDeckId);
         }

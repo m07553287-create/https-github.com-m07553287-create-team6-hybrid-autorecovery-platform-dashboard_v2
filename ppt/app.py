@@ -908,6 +908,14 @@ def resolved_scripts_locked(deck_id: str) -> dict:
     return merged
 
 
+def default_talk():
+    """발표 진행 타이머 — idle(평소) / ready(발표 준비: 전원 슬라이드 0 고정) / live(발표 중) / done(종료).
+    log: 발표 중 슬라이드 이동 기록 [[슬라이드, 서버시각], ...] — 슬라이드별 최초 진입·체류 시간 계산용.
+    durs: 영상·웹 시연 길이(초) {"슬라이드": 초} — 적정 시간에 더한다."""
+    return {"phase": "idle", "rev": 0, "started_at": 0.0, "started_by": "", "ended_at": 0.0,
+            "prepared_by": "", "log": [], "durs": {}, "wpm": 110}
+
+
 def default_state():
     return {
         "active_deck_id": "default",
@@ -941,6 +949,7 @@ def default_state():
         # 발표자 스크립트: {덱ID|"_shared": {"슬라이드번호": {"speaker": "...", "title": "...", "text": "..."}}}
         "scripts": {},
         "scripts_rev": 0,
+        "talk": default_talk(),
         # 진행자·팀원 → 송출 화면 원격 명령 (start / reset), 송출 화면 → 전원 진행 상태 보고
         "web_cmd": {"id": 0, "cmd": "", "slide": 0, "by": "", "at": 0.0},
         "web_status": {},
@@ -962,7 +971,7 @@ def load_state():
                 "active_deck_id", "active_deck_name", "active_deck_type",
                 "deck_version", "aspect_ratio",
                 "slides", "media", "current_slide", "total_slides", "presenter",
-                "presenter_lock", "updated_by", "web_embeds", "web_volume", "yt_volume", "yt_rate", "scripts", "scripts_rev", "last_updated",
+                "presenter_lock", "updated_by", "web_embeds", "web_volume", "yt_volume", "yt_rate", "scripts", "scripts_rev", "talk", "last_updated",
             ):
                 if k in saved:
                     st[k] = saved[k]
@@ -997,7 +1006,7 @@ def save_state_locked():
                 "active_deck_id", "active_deck_name", "active_deck_type",
                 "deck_version", "aspect_ratio",
                 "slides", "media", "current_slide", "total_slides", "presenter",
-                "presenter_lock", "updated_by", "last_updated", "web_embeds", "web_volume", "yt_volume", "yt_rate", "scripts", "scripts_rev",
+                "presenter_lock", "updated_by", "last_updated", "web_embeds", "web_volume", "yt_volume", "yt_rate", "scripts", "scripts_rev", "talk",
             )
         }
         tmp = STATE_FILE + ".tmp"
@@ -1376,7 +1385,7 @@ REPLICA_MAX_DECK_BYTES = 1024 * 1024 * 1024
 REPLICA_STATE_KEYS = (
     "active_deck_id", "active_deck_name", "active_deck_type", "deck_version", "aspect_ratio",
     "slides", "media", "current_slide", "total_slides", "presenter",
-    "presenter_lock", "updated_by", "last_updated", "web_embeds", "web_volume", "yt_volume", "yt_rate", "scripts", "scripts_rev",
+    "presenter_lock", "updated_by", "last_updated", "web_embeds", "web_volume", "yt_volume", "yt_rate", "scripts", "scripts_rev", "talk",
 )
 DECK_ID_RE = re.compile(r"deck_[A-Za-z0-9_-]{6,60}")
 
@@ -2156,6 +2165,7 @@ class PptHandler(BaseHTTPRequestHandler):
                         "scripts_rev": int(ppt_state.get("scripts_rev") or 0),
                         "yt_volume": int(ppt_state.get("yt_volume", 100)),
                         "yt_rate": float(ppt_state.get("yt_rate", 1.0)),
+                        "talk": ppt_state.get("talk") or {},
                         **web_sync_fields_locked(),
                     }
                 self.wfile.write(f"event: sync\ndata: {json.dumps(init_payload, ensure_ascii=False)}\n\n".encode("utf-8"))
@@ -2185,6 +2195,7 @@ class PptHandler(BaseHTTPRequestHandler):
                                 "scripts_rev": int(ppt_state.get("scripts_rev") or 0),
                                 "yt_volume": int(ppt_state.get("yt_volume", 100)),
                                 "yt_rate": float(ppt_state.get("yt_rate", 1.0)),
+                                "talk": ppt_state.get("talk") or {},
                                 **web_sync_fields_locked(),
                             }
                         else:
@@ -2239,6 +2250,7 @@ class PptHandler(BaseHTTPRequestHandler):
             except Exception:
                 mcur = -1.0
             mbuf = (qs.get("mbuf", ["0"])[0] == "1")
+            mlive = (qs.get("live", ["0"])[0] == "1")
             mplay = (qs.get("mplay", ["0"])[0] == "1")
             # 화면 진단(창 보임·임베드 여부·YouTube 상태·오류 코드) — 진행자 화면에 송출 상태로 표시
             mdiag = re.sub(r"[^A-Za-z0-9=;:._-]", "", (qs.get("diag", [""])[0] or ""))[:60]
@@ -2281,6 +2293,7 @@ class PptHandler(BaseHTTPRequestHandler):
                     "mbuf": mbuf,
                     "mplay": mplay,
                     "mslide": mslide,
+                    "live": mlive,
                     "diag": mdiag,
                     "m_reported_at": now_t,
                     "last_seen": now_t,
@@ -2346,6 +2359,7 @@ class PptHandler(BaseHTTPRequestHandler):
                             "all_pct": p.get("all_pct", p["vpct"]),
                             "synced": _is_ready(p),
                             "audio_ok": bool(p.get("audio_ok")),
+                            "live": bool(p.get("live")) or p.get("role") == "zep",
                             "diag": p.get("diag", ""),
                         }
                         for p in plist
@@ -2422,6 +2436,65 @@ class PptHandler(BaseHTTPRequestHandler):
                         ppt_state["last_updated"] = time.time()
                         if actor:
                             ppt_state["updated_by"] = actor
+                        talk = ppt_state.get("talk") or {}
+                        if talk.get("phase") == "live":
+                            lg = talk.setdefault("log", [])
+                            if not lg or int(lg[-1][0]) != new_slide:
+                                lg.append([new_slide, round(time.time(), 3)])
+                                del lg[:-600]
+                            talk["rev"] = int(talk.get("rev") or 0) + 1
+                        save_state_locked()
+                        notify_state_change_locked()
+                    elif act in ("talk_prepare", "talk_start", "talk_end", "talk_reset", "talk_dur", "talk_wpm"):
+                        now_t = time.time()
+                        talk = ppt_state.get("talk") or default_talk()
+                        who = actor or "발표자"
+                        if act == "talk_prepare":
+                            # 발표 준비: 전원 LIVE ON + 슬라이드 0(대기 화면) 고정, 기록 초기화
+                            talk.update({"phase": "ready", "started_at": 0.0, "started_by": "", "ended_at": 0.0,
+                                         "prepared_by": who, "log": []})
+                            ppt_state["current_slide"] = 1
+                            ppt_state["media_state"] = default_media_state(1)
+                        elif act == "talk_start":
+                            # 누른 사람이 진행자가 되고 전원 1번 슬라이드부터 동시에 시작
+                            talk.update({"phase": "live", "started_at": round(now_t, 3), "started_by": who,
+                                         "ended_at": 0.0, "log": [[1, round(now_t, 3)]]})
+                            ppt_state["presenter"] = who
+                            ppt_state["presenter_lock"] = True
+                            ppt_state["current_slide"] = 1
+                            ppt_state["media_state"] = default_media_state(1)
+                            ppt_state["updated_by"] = who
+                        elif act == "talk_end":
+                            if talk.get("phase") == "live":
+                                talk["phase"] = "done"
+                                talk["ended_at"] = round(now_t, 3)
+                                talk.setdefault("log", []).append([0, round(now_t, 3)])
+                        elif act == "talk_reset":
+                            keep = {"durs": talk.get("durs") or {}, "wpm": talk.get("wpm", 110)}
+                            talk = default_talk()
+                            talk.update(keep)
+                        elif act == "talk_dur":
+                            try:
+                                sno = int(data.get("slide") or 0)
+                                sec = float(data.get("sec") or 0)
+                            except (TypeError, ValueError):
+                                sno, sec = 0, 0
+                            if sno < 1 or not (0 <= sec <= 1800):
+                                self.send_json({"status": "error", "message": "slide·sec 확인"}, status=400)
+                                return
+                            durs = talk.setdefault("durs", {})
+                            if sec <= 0:
+                                durs.pop(str(sno), None)
+                            else:
+                                durs[str(sno)] = round(sec, 1)
+                        elif act == "talk_wpm":
+                            try:
+                                talk["wpm"] = max(60, min(200, int(data.get("wpm") or 110)))
+                            except (TypeError, ValueError):
+                                pass
+                        talk["rev"] = int(talk.get("rev") or 0) + 1
+                        ppt_state["talk"] = talk
+                        ppt_state["last_updated"] = now_t
                         save_state_locked()
                         notify_state_change_locked()
                     elif act == "media_prepare":
@@ -2525,6 +2598,7 @@ class PptHandler(BaseHTTPRequestHandler):
                             "status": "ok",
                             "yt_volume": int(ppt_state.get("yt_volume", 100)),
                             "yt_rate": float(ppt_state.get("yt_rate", 1.0)),
+                            "talk": ppt_state.get("talk") or {},
                         })
                         return
                     elif act == "media_sync":
