@@ -5594,7 +5594,10 @@ function srvMsRow(label, f, stat, note) {
   const lim = SRV_LIM[f];
   return '<div class="srv-row"><span>' + label + '</span><b class="' + srvLevel(stat.avg, lim[0], lim[1]) + '">' + Math.round(stat.last) + 'ms <small>평균 ' + Math.round(stat.avg) + ' · p95 ' + Math.round(stat.p95) + (note ? ' · ' + note : '') + '</small></b></div>';
 }
+// VPN(팀 WireGuard)으로 1차에 직접 접속 중인지: 주소창이 내부 IP
+function srvViaVpn() { return /^10\.200\./.test(location.hostname); }
 function renderServerModal(d) {
+  const vpn = srvViaVpn();
   const grid = document.getElementById('srv-grid'), vEl = document.getElementById('srv-verdict'), pathEl = document.getElementById('srv-path');
   if (!grid || !vEl) return;
   const roleKo = (r) => r === 'primary' ? '1차' : (r === 'secondary' ? '2차' : '');
@@ -5617,7 +5620,7 @@ function renderServerModal(d) {
       : '';
     // ③ 대기 서버는 웹 경로가 따로 없음 → 전환되면 같은 경로에서 1차 구간(②)만 빠지므로 계산값
     let web3;
-    if (!isPeer) web3 = srvMsRow('③ 실제 웹 <small>(내 브라우저→Cloudflare→s1→이 서버)</small>', 'web', webStat, '실측');
+    if (!isPeer) web3 = srvMsRow(vpn ? '③ 실제 접속 <small>(내 브라우저→VPN→이 서버)</small>' : '③ 실제 웹 <small>(내 브라우저→Cloudflare→s1→이 서버)</small>', 'web', webStat, '실측');
     else {
       const sl = J.serving && J.serving.loop;
       const est = webStat && j.wg && sl && j.loop ? { last: Math.max(1, webStat.last - j.wg.last - sl.last + j.loop.last), avg: Math.max(1, webStat.avg - j.wg.avg - sl.avg + j.loop.avg), p95: Math.max(1, webStat.p95 - j.wg.p95 - sl.p95 + j.loop.p95) } : null;
@@ -5650,20 +5653,20 @@ function renderServerModal(d) {
   let cause = '';
   if (pathEl) {
     if (webStat && S && S.loop) {
-      const servingIsS1 = S.m && S.m.role === 'secondary';
+      const servingIsS1 = vpn || (S.m && S.m.role === 'secondary');
       const wgPart = servingIsS1 ? 0 : (S.wg ? S.wg.avg : 0);
       const loopPart = S.loop.avg;
       const edgePart = edgeStat ? Math.min(edgeStat.avg, webStat.avg) : 0;
       const tunnelPart = Math.max(0, webStat.avg - edgePart - wgPart - loopPart);
       const segs = [
         edgeStat ? ['edge', '내 브라우저 ⇄ Cloudflare 엣지' + (colo ? ' (' + colo + ')' : ''), edgePart, '실측'] : null,
-        [edgeStat ? 'tunnel' : 'tunnel', edgeStat ? 'Cloudflare 내부망 ⇄ s1 터널·nginx' : 'Cloudflare ⇄ s1 (엣지 측정 불가 — 합산)', tunnelPart, '계산'],
+        ['tunnel', vpn ? '내 브라우저 ⇄ 1차 (팀 VPN, 국내)' : (edgeStat ? 'Cloudflare 내부망 ⇄ s1 터널·nginx' : 'Cloudflare ⇄ s1 (엣지 측정 불가 — 합산)'), tunnelPart, '계산'],
         servingIsS1 ? null : ['wg', 's1 ⇄ 1차 (WireGuard)', wgPart, '실측'],
         ['loop', '서버 처리', loopPart, '실측'],
       ].filter(Boolean);
       const tot = segs.reduce((a, x) => a + x[2], 0) || 1;
       const big = segs.slice().sort((a, b) => b[2] - a[2])[0];
-      if (webLevel !== 'ok') cause = big[0] === 'edge' || big[0] === 'tunnel'
+      if (webLevel !== 'ok') cause = vpn ? '원인: 팀 VPN 구간(내 인터넷·와이파이) — 서버 문제 아님' : big[0] === 'edge' || big[0] === 'tunnel'
         ? '원인: Cloudflare 구간' + (colo && colo !== 'ICN' ? ' — 한국 접속이 ' + colo + ' 엣지로 감(해외 왕복)' : '') + ', 서버 문제 아님'
         : '원인: ' + big[1] + ' 구간';
       pathEl.innerHTML = '<div class="srv-path-title">웹 경로 분해 — ③ 실제 웹 평균 <b>' + Math.round(webStat.avg) + 'ms</b> 가 어디서 걸리는지</div>' +
