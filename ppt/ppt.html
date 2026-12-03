@@ -52,10 +52,19 @@
     color: #fff;
     font-size: 10px;
     font-weight: 800;
-    padding: 2px 7px;
+    padding: 3px 8px;
     border-radius: 12px;
     letter-spacing: 0.5px;
     animation: blink 1.2s infinite;
+    cursor: pointer;
+    user-select: none;
+    border: 1px solid rgba(255,255,255,0.2);
+  }
+  .live-pill.live-off {
+    background: #334155;
+    color: #fbbf24;
+    border-color: #f59e0b;
+    animation: none;
   }
   @keyframes blink { 0%, 100% { opacity: 1; } 50% { opacity: 0.4; } }
 
@@ -333,6 +342,82 @@
     overflow: hidden;
     text-overflow: ellipsis;
     flex-shrink: 0;
+  }
+
+  /* LIVE OFF 전용 파트별 탐색 & 편집 바 */
+  .script-part-bar {
+    display: none;
+    flex-direction: column;
+    gap: 6px;
+    padding: 8px 10px;
+    background: rgba(245, 158, 11, 0.08);
+    border-bottom: 1px solid rgba(245, 158, 11, 0.35);
+    flex-shrink: 0;
+  }
+  body.live-off-mode .script-part-bar {
+    display: flex;
+  }
+  .script-part-banner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    font-size: 11px;
+    font-weight: 800;
+    color: #fcd34d;
+  }
+  .script-part-tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+  .part-tab-btn {
+    background: #1e293b;
+    border: 1px solid #334155;
+    color: #cbd5e1;
+    padding: 3px 7px;
+    border-radius: 6px;
+    font-size: 11px;
+    font-weight: 700;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .part-tab-btn:hover { background: #334155; color: #fff; }
+  .part-tab-btn.active {
+    background: #d97706;
+    border-color: #fbbf24;
+    color: #020617;
+    font-weight: 800;
+  }
+  .part-slides-strip {
+    display: flex;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    gap: 4px;
+    padding-bottom: 2px;
+    scrollbar-width: thin;
+  }
+  .part-slide-chip {
+    background: #0f172a;
+    border: 1px solid #334155;
+    color: #94a3b8;
+    padding: 2px 7px;
+    border-radius: 5px;
+    font-size: 10.5px;
+    font-weight: 700;
+    font-family: monospace;
+    cursor: pointer;
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+  .part-slide-chip.has-text {
+    border-color: rgba(16, 185, 129, 0.5);
+    color: #6ee7b7;
+  }
+  .part-slide-chip.current {
+    background: #0284c7;
+    border-color: #38bdf8;
+    color: #fff;
   }
 
   /* 스크립트 읽기 영역 */
@@ -1096,7 +1181,7 @@
       <a class="nav-btn" href="/" style="text-decoration:none; padding:6px 9px;" title="FIGTEAM 관제 포털로 돌아가기">← 포털</a>
       <div class="room-title">
         <span>📊 라이브 PPT</span>
-        <span class="live-pill">LIVE SYNC</span>
+        <span class="live-pill" id="live-pill" onclick="toggleSyncMode()" title="클릭하여 LIVE ON(전체 연동) ↔ LIVE OFF(개별 탐색·파트별 스크립트 수정) 전환">LIVE ON</span>
       </div>
       <!-- 자료 선택 & 업로드 버튼 -->
       <button class="nav-btn" id="deck-selector-btn" onclick="openDeckModal()" style="background:#0f766e; border-color:#14b8a6; color:#fff;" title="발표할 자료를 선택하거나 전환합니다">📁 <span id="current-deck-label">자료: 기본 시연 덱</span> ▾</button>
@@ -1122,7 +1207,7 @@
       <button type="button" class="nav-btn" id="preload-status-badge" onclick="openReadinessModal()" style="font-size:11px; padding:5px 9px; font-weight:800; white-space:nowrap; display:none;" title="클릭하여 공유화면(ZEP)·참가자별 PPT 전체 통합 동기화 현황 확인"></button>
       <button type="button" class="nav-btn primary" id="btn-force-sync-top" onclick="triggerUnifiedForceSync(false)" style="font-size:11px; padding:5px 9px; font-weight:800; white-space:nowrap;" title="현재 PPT의 모든 슬라이드·영상·화면을 공유화면(ZEP)과 전 참가자에게 즉시 강제 통합 동기화합니다">🔄 강제 통합 동기화</button>
       <span id="part-count-badge" style="font-size:11px; color:#94a3b8; font-weight:700; white-space:nowrap; cursor:pointer;" onclick="openReadinessModal()" title="현재 라이브 접속자 및 PPT 전체 동기화 현황 보기">👥 1명</span>
-      <button id="sync-mode-btn" class="sync-badge sync-on" onclick="toggleSyncMode()">동기화: 전체 연동 🟢</button>
+      <button id="sync-mode-btn" class="sync-badge sync-on" onclick="toggleSyncMode()" title="LIVE OFF 로 끄면 라이브 화면에 영향 없이 팀원별 파트 스크립트를 자유롭게 탐색·수정할 수 있습니다">LIVE: ON (전체 연동) 🟢</button>
       <button id="laser-btn" class="laser-btn" onclick="toggleLaser()">🔴 레이저</button>
       <button type="button" id="btn-script-toggle" class="nav-btn" onclick="toggleScriptPane()" style="background:#0f3a4a; border-color:#38bdf8; color:#e0f2fe; font-size:11.5px; padding:6px 9px;" title="슬라이드 옆 발표 스크립트 패널 열기/숨기기 (S)">📜 스크립트</button>
       <button class="nav-btn" onclick="copyZepCastUrl()" style="background:#4c1d95; border-color:#7c3aed; color:#e9d5ff; font-size:11.5px; padding:6px 9px;" title="ZEP 임베드/화면공유용 수신 전용 URL(?view=zep)을 복사합니다">🔗 ZEP 링크</button>
@@ -1162,7 +1247,7 @@
             <span class="script-speaker-pill" id="script-speaker-pill" style="display:none;"></span>
           </div>
           <div class="script-head-actions">
-            <button type="button" class="sc-btn" id="btn-script-edit" onclick="toggleScriptEditMode()" title="현재 슬라이드 스크립트 편집">✏️ 편집</button>
+            <button type="button" class="sc-btn" id="btn-script-edit" onclick="toggleScriptEditMode()" title="LIVE OFF 시 각 파트별 스크립트를 수정할 수 있습니다">🔒 LIVE OFF 시 편집</button>
             <button type="button" class="sc-btn" onclick="toggleScriptPane(false)" title="스크립트 패널 숨기기 (S)">✕</button>
           </div>
         </div>
@@ -1175,6 +1260,16 @@
             <button type="button" class="sc-btn" onclick="setScriptFontSize(18)" title="기본 글자 크기(18px)로 초기화" style="padding:3px 6px; font-size:10.5px;">↺</button>
           </div>
         </div>
+      </div>
+
+      <!-- LIVE OFF 전용: 파트별 바로가기 & 슬라이드 작성현황 바 -->
+      <div class="script-part-bar" id="script-part-bar">
+        <div class="script-part-banner">
+          <span>🔴 LIVE OFF · 파트별 개별 편집 (라이브 화면 영향 없음)</span>
+          <button type="button" class="sc-btn" onclick="toggleSyncMode(true)" style="background:rgba(16,185,129,0.2); border-color:#10b981; color:#6ee7b7; padding:2px 7px; font-size:10.5px;" title="라이브 동기화로 즉시 복귀합니다">🟢 LIVE 복귀</button>
+        </div>
+        <div class="script-part-tabs" id="script-part-tabs"></div>
+        <div class="part-slides-strip" id="part-slides-strip"></div>
       </div>
 
       <div class="script-sub-title" id="script-title-label" style="display:none;"></div>
@@ -1190,10 +1285,11 @@
         </div>
         <textarea class="script-edit-textarea" id="script-edit-text" placeholder="이 슬라이드에서 읽을 발표 스크립트를 입력하세요.&#10;**강조할 단어**는 별표 두 개로 감싸면 읽기 화면에서 노란색으로 강조됩니다."></textarea>
         <div class="script-edit-actions">
-          <span class="script-edit-hint">Ctrl/⌘+Enter 저장 · 전 서버 실시간 동기화</span>
-          <div style="display:flex; gap:6px;">
+          <span class="script-edit-hint">Ctrl/⌘+Enter 저장 · 양 서버 실시간 반영</span>
+          <div style="display:flex; gap:5px;">
             <button type="button" class="sc-btn" onclick="cancelScriptEdit()">취소</button>
-            <button type="button" class="sc-btn primary" id="btn-script-save" onclick="saveCurrentSlideScript()">💾 저장</button>
+            <button type="button" class="sc-btn primary" id="btn-script-save" onclick="saveCurrentSlideScript(false)">💾 저장</button>
+            <button type="button" class="sc-btn active" id="btn-script-save-next" onclick="saveCurrentSlideScript(true)" title="현재 장을 저장하고 바로 다음 슬라이드 편집으로 이동">저장+다음 ▶</button>
           </div>
         </div>
       </div>
@@ -2394,7 +2490,7 @@ function canControlNow() {
 }
 
 async function broadcastMediaSync(mediaId, playing, timeSec, silent = false, leadMs = 0) {
-  if (isGuestCastMode) return null;
+  if (isGuestCastMode || !isSyncOn) return null;
   if (!canControlNow()) {
     if (!silent) {
       showPptToast(`현재 진행자는 [${currentPresenter}] 입니다. 내 재생 화면을 전체 공유하려면 [🎤 진행자 선택]을 눌러주세요.`, true);
@@ -3521,9 +3617,14 @@ async function goToSlide(num, userInitiated = false) {
   if (isGuestCastMode && userInitiated) return;
 
   if (userInitiated) {
+    // LIVE OFF(개별 탐색) 모드에서는 진행자 잠금·서버 이동 없이 내 화면만 자유롭게 탐색(파트별 스크립트 수정용)
+    if (!isSyncOn) {
+      renderSlide(num);
+      return;
+    }
     // 진행자 잠금이 켜져 있고 내가 진행자가 아니면 안내 후 진행자 선택 유도
     if (presenterLock && (!myName || myName !== currentPresenter)) {
-      showPptToast(`현재 진행자는 [${currentPresenter}] 입니다. 슬라이드를 넘기려면 [🎤 진행자 선택]을 눌러주세요.`, true);
+      showPptToast(`현재 진행자는 [${currentPresenter}] 입니다. 슬라이드를 넘기려면 [🎤 진행자 선택]을 누르거나 [LIVE OFF]로 전환하세요.`, true);
       openPresenterModal();
       return;
     }
@@ -4094,17 +4195,38 @@ setInterval(() => {
   }
 }, 1000);
 
-// 동기화 모드 토글
-function toggleSyncMode() {
-  isSyncOn = !isSyncOn;
+// 동기화 모드 토글 (LIVE ON: 전체 연동 · 읽기 전용 / LIVE OFF: 개별 탐색 · 파트별 스크립트 수정)
+function toggleSyncMode(forceOn) {
+  isSyncOn = (typeof forceOn === 'boolean') ? forceOn : !isSyncOn;
   const btn = document.getElementById('sync-mode-btn');
+  const pill = document.getElementById('live-pill');
+  document.body.classList.toggle('live-off-mode', !isSyncOn);
   if (isSyncOn) {
-    btn.className = "sync-badge sync-on";
-    btn.innerText = "동기화: 전체 연동 🟢";
+    if (btn) {
+      btn.className = "sync-badge sync-on";
+      btn.innerText = "LIVE: ON (전체 연동) 🟢";
+    }
+    if (pill) {
+      pill.classList.remove('live-off');
+      pill.innerText = "LIVE ON";
+    }
+    if (scriptEditActive) toggleScriptEditMode(false);
+    updateScriptEditAvailability();
     goToSlide(lastServerSlide, false);
+    showPptToast('🟢 LIVE ON — 실시간 발표 화면과 다시 연동되었습니다.');
   } else {
-    btn.className = "sync-badge sync-off";
-    btn.innerText = "동기화: 개별 탐색 🔴";
+    if (btn) {
+      btn.className = "sync-badge sync-off";
+      btn.innerText = "LIVE: OFF (개별·편집) 🔴";
+    }
+    if (pill) {
+      pill.classList.add('live-off');
+      pill.innerText = "LIVE OFF";
+    }
+    if (!isGuestCastMode && !scriptPaneOpen) toggleScriptPane(true);
+    updateScriptEditAvailability();
+    renderScriptPane(currentSlide, true);
+    showPptToast('🔴 LIVE OFF — 라이브 화면에 영향 없이 각 파트별 스크립트를 자유롭게 탐색·수정할 수 있습니다.');
   }
 }
 
@@ -4494,6 +4616,95 @@ async function loadDeckScripts(deckId, force = false) {
   }
 }
 
+function buildScriptParts() {
+  if (totalSlides >= 85 && scriptMap['18'] && scriptMap['18'].speaker === '정다운') {
+    return [
+      { id: 'intro', label: '개요·이근규', start: 1, end: 17 },
+      { id: 'dawoon', label: '정다운', start: 18, end: 26 },
+      { id: 'jintae', label: '최진태', start: 27, end: 38 },
+      { id: 'seungho', label: '백승호', start: 39, end: 51 },
+      { id: 'hyebin', label: '정혜빈', start: 52, end: 64 },
+      { id: 'geungyu_tech', label: '기술·이근규', start: 65, end: 79 },
+      { id: 'outro', label: '마무리', start: 80, end: totalSlides },
+    ];
+  }
+  const parts = [];
+  let cur = null;
+  for (let i = 1; i <= totalSlides; i++) {
+    const sp = (scriptMap[String(i)] && scriptMap[String(i)].speaker) ? scriptMap[String(i)].speaker : '전체';
+    if (!cur || cur.label !== sp) {
+      cur = { id: 'p_' + i, label: sp, start: i, end: i };
+      parts.push(cur);
+    } else {
+      cur.end = i;
+    }
+  }
+  return parts.length ? parts : [{ id: 'all', label: '전체', start: 1, end: totalSlides }];
+}
+
+function updateScriptEditAvailability() {
+  const eb = document.getElementById('btn-script-edit');
+  if (!eb) return;
+  if (isSyncOn) {
+    eb.classList.remove('active');
+    eb.textContent = '🔒 LIVE OFF 시 편집';
+    eb.title = '클릭하면 LIVE OFF(개별 모드)로 전환하고 각 파트별 스크립트를 수정할 수 있습니다';
+  } else {
+    eb.textContent = scriptEditActive ? '📖 읽기 보기' : '✏️ 편집';
+    eb.title = scriptEditActive ? '편집을 닫고 읽기 화면으로 돌아갑니다' : '현재 슬라이드 스크립트 편집';
+  }
+}
+
+function renderScriptPartBar(curNo) {
+  if (isGuestCastMode || isSyncOn) return;
+  const tabsEl = document.getElementById('script-part-tabs');
+  const stripEl = document.getElementById('part-slides-strip');
+  if (!tabsEl || !stripEl) return;
+
+  const parts = buildScriptParts();
+  let activePart = parts.find(p => curNo >= p.start && curNo <= p.end) || parts[0];
+
+  tabsEl.innerHTML = parts.map(p => {
+    let filled = 0;
+    const total = p.end - p.start + 1;
+    for (let i = p.start; i <= p.end; i++) {
+      if (scriptMap[String(i)] && (scriptMap[String(i)].text || '').trim()) filled++;
+    }
+    const isAct = p.id === activePart.id;
+    return `<button type="button" class="part-tab-btn ${isAct ? 'active' : ''}" onclick="jumpToPart(${p.start})" title="${p.label} (${p.start}~${p.end}장 · 작성 ${filled}/${total})">${escScriptHtml(p.label)} <span style="opacity:.75;font-size:10px;">${filled}/${total}</span></button>`;
+  }).join('');
+
+  const chips = [];
+  for (let i = activePart.start; i <= activePart.end; i++) {
+    const it = scriptMap[String(i)];
+    const hasText = Boolean(it && (it.text || '').trim());
+    const ti = (it && it.title) ? (' · ' + it.title) : '';
+    const isCur = i === curNo;
+    chips.push(`<button type="button" class="part-slide-chip ${hasText ? 'has-text' : ''} ${isCur ? 'current' : ''}" onclick="jumpToPartSlide(${i})" title="${i}장${escScriptHtml(ti)} (${hasText ? '작성됨' : '미작성'})">${i}p${hasText ? '✓' : '○'}</button>`);
+  }
+  stripEl.innerHTML = chips.join('');
+
+  // 현재 슬라이드 칩이 보이도록 스크롤
+  const curChip = stripEl.querySelector('.part-slide-chip.current');
+  if (curChip && curChip.scrollIntoView) {
+    curChip.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+  }
+}
+
+function jumpToPart(startSlide) {
+  if (isSyncOn) toggleSyncMode(false);
+  jumpToPartSlide(startSlide);
+}
+
+function jumpToPartSlide(slideNo) {
+  if (isSyncOn) toggleSyncMode(false);
+  const wasEditing = scriptEditActive;
+  goToSlide(slideNo, true);
+  if (wasEditing) {
+    toggleScriptEditMode(true);
+  }
+}
+
 function renderScriptPane(idx, keepScroll = false) {
   if (isGuestCastMode) return;
   const sNo = Number(idx || currentSlide || 1);
@@ -4511,6 +4722,8 @@ function renderScriptPane(idx, keepScroll = false) {
     if (rv) rv.style.display = 'block';
     if (eb) eb.classList.remove('active');
   }
+  updateScriptEditAvailability();
+  if (!isSyncOn) renderScriptPartBar(sNo);
 
   const item = scriptMap[String(sNo)] || null;
   const speaker = item && item.speaker ? item.speaker : '';
@@ -4541,11 +4754,14 @@ function renderScriptPane(idx, keepScroll = false) {
     if (text.trim()) {
       readEl.innerHTML = formatScriptBodyHtml(text);
     } else {
+      const actionBtn = isSyncOn
+        ? `<button type="button" class="sc-btn primary" onclick="toggleSyncMode(false); toggleScriptEditMode(true);" style="padding:7px 14px; font-size:12.5px;">🔴 LIVE OFF 후 스크립트 작성</button>`
+        : `<button type="button" class="sc-btn primary" onclick="toggleScriptEditMode(true)" style="padding:7px 14px; font-size:12.5px;">✏️ 지금 스크립트 작성하기</button>`;
       readEl.innerHTML = `
         <div class="script-empty">
           <div>📝 <b>${sNo}번 슬라이드</b>에 등록된 발표 스크립트가 아직 없습니다.</div>
-          <div style="font-size:12px; color:#94a3b8;">상단 <b>[✏️ 편집]</b>을 눌러 이 장의 스크립트를 바로 작성·저장할 수 있습니다.</div>
-          <button type="button" class="sc-btn primary" onclick="toggleScriptEditMode(true)" style="padding:7px 14px; font-size:12.5px;">✏️ 지금 스크립트 작성하기</button>
+          <div style="font-size:12px; color:#94a3b8;">${isSyncOn ? '<b>LIVE OFF</b>로 전환하면 다른 화면에 영향 없이 내 파트 스크립트를 수정할 수 있습니다.' : '아래 버튼 또는 상단 <b>[✏️ 편집]</b>을 눌러 바로 작성·저장하세요.'}</div>
+          ${actionBtn}
         </div>
       `;
     }
@@ -4596,7 +4812,12 @@ function renderScriptPane(idx, keepScroll = false) {
 
 function toggleScriptEditMode(forceOpen) {
   if (isGuestCastMode) return;
-  const next = (typeof forceOpen === 'boolean') ? forceOpen : !scriptEditActive;
+  const wantOpen = (typeof forceOpen === 'boolean') ? forceOpen : !scriptEditActive;
+  // LIVE ON 상태에서는 실수 편집 방지: 편집 시도 시 LIVE OFF(개별·편집 모드)로 전환 후 열기
+  if (wantOpen && isSyncOn) {
+    toggleSyncMode(false);
+  }
+  const next = wantOpen;
   scriptEditActive = next;
   scriptEditSlide = next ? currentSlide : 0;
   const ev = document.getElementById('script-edit-view');
@@ -4607,7 +4828,7 @@ function toggleScriptEditMode(forceOpen) {
     const spIn = document.getElementById('script-edit-speaker');
     const tiIn = document.getElementById('script-edit-title');
     const txIn = document.getElementById('script-edit-text');
-    if (spIn) spIn.value = item.speaker || '';
+    if (spIn) spIn.value = item.speaker || myName || '';
     if (tiIn) tiIn.value = item.title || '';
     if (txIn) txIn.value = item.text || '';
     if (rv) rv.style.display = 'none';
@@ -4619,19 +4840,22 @@ function toggleScriptEditMode(forceOpen) {
     if (rv) rv.style.display = 'block';
     if (eb) eb.classList.remove('active');
   }
+  updateScriptEditAvailability();
 }
 
 function cancelScriptEdit() {
   toggleScriptEditMode(false);
 }
 
-async function saveCurrentSlideScript() {
+async function saveCurrentSlideScript(goNext = false) {
   const sNo = scriptEditSlide || currentSlide;
   const speaker = (document.getElementById('script-edit-speaker')?.value || '').trim();
   const title = (document.getElementById('script-edit-title')?.value || '').trim();
   const text = (document.getElementById('script-edit-text')?.value || '').replace(/\r\n/g, '\n');
   const btn = document.getElementById('btn-script-save');
+  const btnNext = document.getElementById('btn-script-save-next');
   if (btn) { btn.disabled = true; btn.textContent = '저장 중…'; }
+  if (btnNext) btnNext.disabled = true;
   try {
     const r = await fetch('/api/ppt/action', {
       method: 'POST',
@@ -4661,10 +4885,15 @@ async function saveCurrentSlideScript() {
     toggleScriptEditMode(false);
     renderScriptPane(sNo, true);
     showPptToast(`📜 ${sNo}번 슬라이드 스크립트 저장 완료`);
+    if (goNext && !isSyncOn && sNo < totalSlides) {
+      goToSlide(sNo + 1, true);
+      toggleScriptEditMode(true);
+    }
   } catch (e) {
     showPptToast('스크립트 저장 중 네트워크 오류', true);
   } finally {
     if (btn) { btn.disabled = false; btn.textContent = '💾 저장'; }
+    if (btnNext) btnNext.disabled = false;
   }
 }
 
