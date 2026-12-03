@@ -3554,7 +3554,8 @@ function mountYouTubePlayer(m) {
 // 대상: ① PPTX 도형 안 'WEP_CLIP01' 문구 → 그 도형 영역(web_slots, 주소는 web_clips) ② 🖥 웹 시연 버튼 수동 연결(슬라이드 전체)
 let webEmbedMap = {}, webSlots = [], webClips = {}, webStatus = {}, lastWebCmdId = -1;
 let castGuestG = '';
-let webVolume = 100;     // 진행자가 정한 웹 시연 음량 (0~100)
+let webVolume = 40;      // 웹 시연 음량 (0~100, 기본 40% — 발표 마이크와 균형 유지)
+let webVolHoldUntil = 0; // 슬라이더/프리셋 조작 직후 구버전 폴링값 덮어쓰기 방지
 let webFs = false;       // 송출 화면: 웹 시연을 창 전체로   // 송출 화면 전용 게스트 링크 값 — /term 시연을 로그인 없이 연다
 const WEB_FULL_BOX = { left: 0, top: 0, width: 100, height: 100 };
 function webEmbedFor(idx) {
@@ -3618,9 +3619,13 @@ function webSyncLayer() {
     f.dataset.src = want;
     f.dataset.g = castGuestG;
     const withG = (castGuestG && want.startsWith('/term/') && !/[?&]g=/.test(want)) ? '&g=' + castGuestG : '';
-    f.src = want + (want.includes('?') ? '&' : '?') + 'embed=ppt' + withG;
+    f.src = want + (want.includes('?') ? '&' : '?') + 'embed=ppt&vol=' + webVolume + withG;
     f.allow = 'autoplay; fullscreen';
     f.title = '웹 시연';
+    f.onload = () => {
+      webApplyVolume(true);
+      setTimeout(() => webApplyVolume(true), 400);
+    };
     layer.appendChild(f);
   }
   const on = !!webEmbedFor(currentSlide);
@@ -3683,17 +3688,21 @@ function webSetFs(on) {
   webPositionLayer();
 }
 // 송출 화면: 진행자 음량을 시연 페이지에 적용 (페이지가 늦게 준비돼도 매초 맞춘다)
-function webApplyVolume() {
+function webApplyVolume(force = false) {
   const b = webBridge();
   if (!b || typeof b.setVolume !== 'function') return;
-  if (b._pptVol === webVolume) return;
+  if (!force && b._pptVol === webVolume) return;
   try { b.setVolume(webVolume / 100); b._pptVol = webVolume; } catch (e) {}
 }
-function webSetVolume(v) {
-  webVolume = Math.max(0, Math.min(100, Number(v) || 0));
+function webSetVolume(v, immediate = false) {
+  webVolume = Math.max(0, Math.min(100, Math.round(Number(v) || 0)));
+  webVolHoldUntil = Date.now() + 1200;
   const lab = document.getElementById('wp-vol-val'); if (lab) lab.textContent = webVolume + '%';
+  const sl = document.getElementById('wp-vol-range'); if (sl && String(sl.value) !== String(webVolume)) sl.value = String(webVolume);
   clearTimeout(webSetVolume._t);
-  webSetVolume._t = setTimeout(() => webAction({ action: 'web_cmd', cmd: 'volume', value: webVolume }), 120);
+  const send = () => webAction({ action: 'web_cmd', cmd: 'volume', value: webVolume });
+  if (immediate) send();
+  else webSetVolume._t = setTimeout(send, 100);
 }
 
 // 송출 화면: 1초마다 시연 상태를 서버에 보고 (서버는 바뀐 경우만 전원에게 푸시)
@@ -3703,7 +3712,7 @@ function webReportStatus() {
   let st;
   try { st = b ? b.status() : null; } catch (e) { st = null; }
   if (!st) st = { phase: 'loading', msg: '시연 페이지 로딩 중 (콘솔이 잠겨 있으면 송출 화면에서 잠금 해제 필요)' };
-  webApplyVolume();
+  webApplyVolume(Boolean(st && typeof st.volume === 'number' && st.volume !== webVolume));
   if (st.phase === 'running' || st.phase === 'done') webSetFs(true);
   if (st.audio === 'blocked') st.msg = '송출 화면 음성이 차단됐습니다 — 송출 브라우저 화면을 한 번 클릭하세요';
   else if (!audioUnlocked && st.phase !== 'running' && !st.msg) st.msg = '송출 화면을 한 번 클릭해 두면 음성 차단을 막을 수 있습니다';
@@ -3733,15 +3742,20 @@ function webRenderPanel() {
     warn = '송출 화면이 아직 클릭되지 않아 소리가 막혀 있습니다 — 송출 창에서 [입장하기]를 한 번 누르세요';
   }
   const running = fresh && st.phase === 'running';
+  const presets = [0, 20, 35, 50, 70].map(pv => {
+    const act = (webVolume === pv) ? 'background:#0f766e; border-color:#14b8a6; color:#fff;' : '';
+    return `<button type="button" onclick="webSetVolume(${pv}, true)" style="padding:3px 7px; font-size:11px; ${act}">${pv === 0 ? '🔇 0%' : pv + '%'}</button>`;
+  }).join('');
   const html = `
     <div class="wp-top"><span class="wp-title">🖥 라이브 시연</span><span class="wp-sub">송출 화면(ZEP)에서 재생·음성 · ${cfgEscPpt(url)}</span></div>
     <div class="wp-state">${state}</div>
     ${warn ? `<div class="wp-warn">${cfgEscPpt(warn)}</div>` : ''}
     <div class="wp-bar"><i style="width:${pct}%"></i></div>
-    <div class="wp-vol" style="display:flex; align-items:center; gap:8px; margin:6px 0 2px; font-size:12px; color:#cbd5e1;">
-      <span>🔊 시연 음량</span>
-      <input type="range" min="0" max="100" step="5" value="${webVolume}" oninput="webSetVolume(this.value)" style="flex:1; accent-color:#14b8a6;" title="송출 화면(ZEP)으로 나가는 시연 음성 크기">
-      <span id="wp-vol-val" style="min-width:38px; text-align:right;">${webVolume}%</span>
+    <div class="wp-vol" style="display:flex; align-items:center; gap:8px; margin:6px 0 4px; font-size:12px; color:#cbd5e1; flex-wrap:wrap;">
+      <span>${webVolume === 0 ? '🔇' : '🔊'} 시연 음량</span>
+      <input type="range" id="wp-vol-range" min="0" max="100" step="1" value="${webVolume}" oninput="webSetVolume(this.value, false)" onchange="webSetVolume(this.value, true)" style="flex:1; min-width:110px; accent-color:#14b8a6;" title="송출 화면(ZEP)으로 나가는 시연 음성 크기">
+      <span id="wp-vol-val" style="min-width:38px; text-align:right; font-family:monospace; font-weight:800; color:#5eead4;">${webVolume}%</span>
+      <div style="display:inline-flex; gap:4px;">${presets}</div>
       ${fresh && st.volume != null && Number(st.volume) !== webVolume ? `<span style="color:#fbbf24;">(송출 ${st.volume}%)</span>` : ''}
     </div>
     <div class="wp-btns">
@@ -3764,7 +3778,7 @@ function applyWebSync(d) {
   const mapChanged = JSON.stringify(next) !== JSON.stringify({ m: webEmbedMap, s: webSlots, c: webClips });
   webEmbedMap = next.m; webSlots = next.s; webClips = next.c;
   webStatus = d.web_status || {};
-  if (typeof d.web_volume === 'number') webVolume = d.web_volume;
+  if (typeof d.web_volume === 'number' && Date.now() > webVolHoldUntil) webVolume = d.web_volume;
   if (isGuestCastMode) webApplyVolume();
   let gChanged = false;
   if (isGuestCastMode && typeof d.web_guest_g === 'string' && d.web_guest_g !== castGuestG) { castGuestG = d.web_guest_g; gChanged = true; }
@@ -3777,7 +3791,10 @@ function applyWebSync(d) {
     if (isGuestCastMode && webEmbedFor(currentSlide)) {
       const b = webBridge();
       if (!b) webAction({ action: 'web_status', status: { slide: currentSlide, phase: 'loading', msg: '시연 페이지가 아직 준비되지 않아 명령을 실행하지 못했습니다' } });
-      else { try { b[cmd.cmd === 'reset' ? 'reset' : 'start'](); } catch (e) {} }
+      else {
+        webApplyVolume(true);
+        try { b[cmd.cmd === 'reset' ? 'reset' : 'start'](); } catch (e) {}
+      }
       webSetFs(cmd.cmd !== 'reset');
       setTimeout(webReportStatus, 300);
     } else if (!isGuestCastMode) {

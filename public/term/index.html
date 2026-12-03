@@ -4199,8 +4199,23 @@
       ]
     };
 
+    const _osInitVol = (() => {
+      try {
+        const qv = new URLSearchParams(location.search).get('vol');
+        if (qv !== null && qv !== '') {
+          const n = Number(qv);
+          if (isFinite(n)) return Math.max(0, Math.min(1, n > 1 ? n / 100 : n));
+        }
+        const sv = localStorage.getItem('fig.osdemo.vol');
+        if (sv !== null && sv !== '') {
+          const n = Number(sv);
+          if (isFinite(n)) return Math.max(0, Math.min(1, n));
+        }
+      } catch (e) {}
+      return 0.4; // 기본 40% (발표 마이크와 균형 유지)
+    })();
     const OS = { running: false, t0: 0, timers: [], tick: null, poll: null, step: -1, caption: true, status: null,
-      voice: localStorage.getItem('fig.osdemo.voice') !== 'off', clips: [], cur: null, vol: 1 };
+      voice: localStorage.getItem('fig.osdemo.voice') !== 'off', clips: [], cur: null, vol: _osInitVol };
 
     // ----- 음성 (미리 만든 파일을 자막 타이머와 같은 시계로 재생) -----
     function osVoiceLoad() {
@@ -4224,6 +4239,13 @@
       localStorage.setItem('fig.osdemo.voice', OS.voice ? 'on' : 'off');
       if (!OS.voice) osVoiceStop();
       const b = document.getElementById('os-voice-btn'); if (b) b.textContent = OS.voice ? '🔊 음성 끄기' : '🔈 음성 켜기';
+    }
+    function osSetVol(pct) {
+      const p = Math.max(0, Math.min(100, Math.round(Number(pct) || 0)));
+      OS.vol = p / 100;
+      try { localStorage.setItem('fig.osdemo.vol', String(OS.vol)); } catch (e) {}
+      if (OS.cur) OS.cur.volume = OS.vol;
+      const lbl = document.getElementById('os-vol-val'); if (lbl) lbl.textContent = p + '%';
     }
 
     // 타임라인 시연(os_demo · kt_demo)은 같은 엔진을 쓴다. 주소의 ?scenario= 로 고른다.
@@ -4252,6 +4274,7 @@
             '<button type="button" class="os-btn" onclick="osReset()">처음부터</button>' +
             '<button type="button" class="os-btn" id="os-cap-btn" onclick="osToggleCaption()">' + (OS.caption ? '자막 끄기' : '자막 켜기') + '</button>' +
             '<button type="button" class="os-btn" id="os-voice-btn" onclick="osToggleVoice()">' + (OS.voice ? '🔊 음성 끄기' : '🔈 음성 켜기') + '</button>' +
+            '<label style="display:inline-flex;align-items:center;gap:5px;font-size:12px;color:#cbd5e1;padding:0 6px;">음량<input type="range" min="0" max="100" step="1" value="' + Math.round(OS.vol * 100) + '" oninput="osSetVol(this.value)" style="width:76px;accent-color:#14b8a6;"><span id="os-vol-val" style="min-width:34px;text-align:right;font-family:monospace;">' + Math.round(OS.vol * 100) + '%</span></label>' +
           '</div>' +
         '</div>' +
         '<div class="os-chips" style="grid-template-columns: repeat(' + sc.steps.length + ', 1fr)">' + chips + '</div>' +

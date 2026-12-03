@@ -852,7 +852,7 @@ def web_sync_fields_locked() -> dict:
         "web_clips": web_clip_urls(),
         "web_cmd": ppt_state.get("web_cmd") or {},
         "web_status": ppt_state.get("web_status") or {},
-        "web_volume": int(ppt_state.get("web_volume", 100)),
+        "web_volume": int(ppt_state.get("web_volume", 40)),
     }
 
 
@@ -934,6 +934,7 @@ def default_state():
         "preload_cmd_by": "",
         # 웹 시연 임베드: {덱ID: {"슬라이드번호": "/term/?scenario=os_demo..."}} — ZEP 송출 화면이 iframe 으로 띄운다
         "web_embeds": {},
+        "web_volume": 40,
         # YouTube 공용 음량(0~100) · 배속(0.5~2.0)
         "yt_volume": 100,
         "yt_rate": 1.0,
@@ -961,7 +962,7 @@ def load_state():
                 "active_deck_id", "active_deck_name", "active_deck_type",
                 "deck_version", "aspect_ratio",
                 "slides", "media", "current_slide", "total_slides", "presenter",
-                "presenter_lock", "updated_by", "web_embeds", "scripts", "scripts_rev", "last_updated",
+                "presenter_lock", "updated_by", "web_embeds", "web_volume", "scripts", "scripts_rev", "last_updated",
             ):
                 if k in saved:
                     st[k] = saved[k]
@@ -996,7 +997,7 @@ def save_state_locked():
                 "active_deck_id", "active_deck_name", "active_deck_type",
                 "deck_version", "aspect_ratio",
                 "slides", "media", "current_slide", "total_slides", "presenter",
-                "presenter_lock", "updated_by", "last_updated", "web_embeds", "scripts", "scripts_rev",
+                "presenter_lock", "updated_by", "last_updated", "web_embeds", "web_volume", "scripts", "scripts_rev",
             )
         }
         tmp = STATE_FILE + ".tmp"
@@ -1375,7 +1376,7 @@ REPLICA_MAX_DECK_BYTES = 1024 * 1024 * 1024
 REPLICA_STATE_KEYS = (
     "active_deck_id", "active_deck_name", "active_deck_type", "deck_version", "aspect_ratio",
     "slides", "media", "current_slide", "total_slides", "presenter",
-    "presenter_lock", "updated_by", "last_updated", "web_embeds", "scripts", "scripts_rev",
+    "presenter_lock", "updated_by", "last_updated", "web_embeds", "web_volume", "scripts", "scripts_rev",
 )
 DECK_ID_RE = re.compile(r"deck_[A-Za-z0-9_-]{6,60}")
 
@@ -2565,7 +2566,8 @@ class PptHandler(BaseHTTPRequestHandler):
                         ppt_state["last_updated"] = now_t
                         notify_state_change_locked()
                     elif act in ("set_web_embed", "web_cmd"):
-                        if ppt_state.get("presenter_lock") and actor and actor != ppt_state.get("presenter"):
+                        is_vol_cmd = (act == "web_cmd" and str(data.get("cmd") or "") == "volume")
+                        if not is_vol_cmd and ppt_state.get("presenter_lock") and actor and actor != ppt_state.get("presenter"):
                             self.send_json({
                                 "status": "denied",
                                 "message": f"웹 시연 제어는 현재 진행자('{ppt_state.get('presenter')}')만 할 수 있습니다.",
@@ -2594,13 +2596,14 @@ class PptHandler(BaseHTTPRequestHandler):
                                 self.send_json({"status": "error", "message": "cmd 는 start / reset / volume"}, status=400)
                                 return
                             if cmd == "volume":
-                                # 음량은 명령 번호를 올리지 않는다(송출 화면이 시작·초기화를 다시 실행하지 않도록) — 값만 전달
+                                # 음량은 명령 번호를 올리지 않는다(송출 화면이 시작·초기화를 다시 실행하지 않도록) — 값 저장·복제·즉시 전파
                                 try:
                                     ppt_state["web_volume"] = max(0, min(100, int(float(data.get("value")))))
                                 except (TypeError, ValueError):
                                     self.send_json({"status": "error", "message": "value 는 0~100"}, status=400)
                                     return
                                 ppt_state["last_updated"] = time.time()
+                                save_state_locked()
                                 notify_state_change_locked()
                                 self.send_json({"status": "ok", "web_volume": ppt_state["web_volume"]})
                                 return
