@@ -328,6 +328,16 @@
     user-select: none;
     -webkit-user-drag: none;
   }
+  /* 클린뷰·ZEP 송출 화면: 영상이 재생되는 동안 그 영상을 창 전체로 (재생이 멈추거나 끝나면 원래 자리로) */
+  .slide-media-box.media-fs {
+    position: fixed !important; left: 0 !important; top: 0 !important;
+    width: 100vw !important; height: 100vh !important;
+    z-index: 1500 !important; background: #000 !important; border-radius: 0 !important;
+  }
+  .slide-media-box.media-fs .media-sync-bar,
+  .slide-media-box.media-fs .sync-live-pill,
+  .slide-media-box.media-fs .unmute-pill { display: none !important; }
+  .slide-media-box.media-fs video { width: 100% !important; height: 100% !important; object-fit: contain !important; }
   .slide-media-box {
     position: absolute;
     z-index: 20;
@@ -947,6 +957,7 @@ if (isGuestCastMode) {
 // 입장 게이트: 클릭(사용자 동작) 안에서 소리 잠금을 풀고, 지금 재생 중인 영상 상태를 다시 적용해 소리와 함께 이어서 재생
 function audioGateEnter() {
   if (!audioUnlocked) unlockAllAudio();
+  if (mediaFsMode()) tryBrowserFullscreen();
   try { pollPptState(true); } catch (e) {}
 }
 function audioGateInit() {
@@ -3479,6 +3490,52 @@ document.addEventListener('visibilitychange', () => {
   try { pollPptState(true); } catch (e) {}
 });
 
+// ===== 영상 재생 = 전체화면 (클린뷰·ZEP 송출 화면 공통) =====
+// 브라우저 '진짜' 전체화면은 클릭 없이는 거부되므로, 재생 중인 영상을 창 전체로 키운다(송출 창을 그대로 공유하면 화면 가득).
+// 클릭 직후(사용자 동작이 살아 있을 때)에는 브라우저 전체화면도 함께 요청한다.
+let lastSrvMediaState = null;
+function mediaFsMode() { return isGuestCastMode || document.body.classList.contains('zep-clean-mode'); }
+function playingMediaIdOnSlide() {
+  const list = (deckMedia || []).filter(m => Number(m.slide) === Number(currentSlide));
+  for (const m of list) {
+    if (m.kind === 'video') {
+      const v = document.getElementById('ppt-vid-' + m.id);
+      if (v && !v.paused && !v.ended) return m.id;
+    } else if (m.kind === 'youtube') {
+      const e = ytPlayers[m.id];
+      if (!e) continue;
+      if (e.fallbackUsed) {
+        const ms = lastSrvMediaState;
+        if (ms && ms.playing && ms.media_id === m.id && Number(ms.slide) === Number(currentSlide)) return m.id;
+      } else if (e.ready && e.player) {
+        try {
+          const st = e.player.getPlayerState();
+          if (st === window.YT.PlayerState.PLAYING || st === window.YT.PlayerState.BUFFERING) return m.id;
+        } catch (x) {}
+      }
+    }
+  }
+  return '';
+}
+function tryBrowserFullscreen() {
+  try {
+    const act = navigator.userActivation;
+    if (!document.fullscreenElement && (!act || act.isActive)) document.documentElement.requestFullscreen().catch(() => {});
+  } catch (e) {}
+}
+let mediaFsId = '';
+function updateMediaFullscreen() {
+  const want = mediaFsMode() ? playingMediaIdOnSlide() : '';
+  if (want === mediaFsId && (!want || document.querySelector('.slide-media-box.media-fs'))) return;
+  document.querySelectorAll('.slide-media-box.media-fs').forEach(b => b.classList.remove('media-fs'));
+  mediaFsId = want;
+  if (!want) return;
+  const host = document.getElementById('ppt-vid-' + want) || document.getElementById('ppt-yt-wrap-' + want);
+  const box = host && host.closest('.slide-media-box');
+  if (box) { box.classList.add('media-fs'); tryBrowserFullscreen(); }
+}
+setInterval(updateMediaFullscreen, 300);
+
 // 진행자 화면 — 송출 화면(ZEP) 상태 배지
 function updateCastBadge(rs, d) {
   const el = document.getElementById('cast-badge');
@@ -3761,6 +3818,7 @@ async function pollPptState(forceFromSync = false) {
 
     // 4. 동영상 재생/일시정지/시점 동기화 + 느린 시청자 기준 발표자 자동 속도 맞춤 반영
     if (d.media_state) {
+      lastSrvMediaState = d.media_state;
       applyRemoteMediaState(d.media_state, d.server_now);
     }
     if (d.sync_floor) {
@@ -3817,6 +3875,7 @@ function connectPptSse() {
           }
         }
         if (d.media_state) {
+          lastSrvMediaState = d.media_state;
           applyRemoteMediaState(d.media_state, d.server_now || estServerNow());
         }
         applyWebSync(d);
