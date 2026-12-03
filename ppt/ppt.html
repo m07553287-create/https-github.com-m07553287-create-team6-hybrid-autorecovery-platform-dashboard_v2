@@ -717,6 +717,7 @@
       <button class="nav-btn" onclick="openUploadModal()" style="background:#0369a1; border-color:#0284c7; color:#fff;" title="PPTX / PDF / 이미지 슬라이드 자료 업로드">📤 PPTX/PDF 업로드</button>
 
       <div class="presenter-badge" id="presenter-badge">🎤 진행자: 이근규</div>
+      <div class="presenter-badge" id="server-badge" style="background:rgba(100,116,139,0.18); border-color:#64748b; color:#cbd5e1; font-size:11.5px; cursor:help;" title="PPT 서버 이중화 상태 (1차 KT 워커 / 2차 s1)">🖥 서버 확인 중…</div>
       <button class="nav-btn special" id="btn-take-presenter" onclick="openPresenterModal()" title="내 발표 순서일 때 진행자를 선택해 슬라이드 제어권을 가져옵니다">🎤 진행자 선택</button>
       <button class="nav-btn" id="btn-lock-toggle" onclick="togglePresenterLock()" style="padding:6px 9px; font-size:11.5px;" title="진행자만 슬라이드 제어 / 누구나 제어 전환">🔒 진행자만</button>
       <button class="nav-btn" id="btn-pace-mode" onclick="togglePaceMode()" style="padding:6px 9px; font-size:11.5px; background:rgba(16,185,129,0.16); border-color:#10b981; color:#34d399; font-weight:800;" title="느린 공유화면(ZEP·시청자) 기준으로 전원 동시 출발 및 발표자 속도 자동 맞춤">🐢 느린화면 기준</button>
@@ -868,6 +869,15 @@
     <div style="font-size:12.5px; color:#94a3b8; line-height:1.5;">
       <b>PowerPoint(.pptx/.ppt)</b> 또는 <b>PDF</b>를 올리면 서버에서 150DPI 고화질 슬라이드로 자동 변환되어 ZEP 화면과 모든 접속자에게 즉시 동기화됩니다. (이미지 묶음 ZIP, 다중 PNG/JPG 지원)
     </div>
+
+    <div style="margin-top:12px; padding:10px 12px; border:1px solid #7c3aed; border-radius:8px; background:rgba(124,58,237,0.08);">
+      <label style="font-size:12.5px; color:#c4b5fd; display:block; margin-bottom:6px; font-weight:700;">🎨 Canva 링크로 바로 가져오기 <span style="font-weight:400; color:#94a3b8;">— 파일 내려받기 없이 PPTX 로 변환 · 영상(YouTube)·WEP_CLIP 웹 시연 자리 자동 인식</span></label>
+      <div style="display:flex; gap:6px;">
+        <input type="text" id="canva-url-input" placeholder="https://www.canva.com/design/DA…/edit  또는  canva.link/…" style="flex:1; padding:9px 12px; background:#020617; border:1px solid #334155; border-radius:6px; color:#fff; font-size:12.5px;" onkeydown="if(event.key==='Enter')submitCanvaImport()">
+        <button class="nav-btn" id="canva-import-btn" onclick="submitCanvaImport()" style="background:#7c3aed; border-color:#8b5cf6; color:#fff; font-weight:bold; white-space:nowrap;">🎨 가져오기</button>
+      </div>
+    </div>
+    <div style="text-align:center; font-size:11.5px; color:#64748b; margin-top:10px;">또는 파일 업로드</div>
 
     <div class="drop-zone" id="drop-zone" onclick="document.getElementById('file-input').click()">
       <div style="font-size:32px; margin-bottom:8px;">📄</div>
@@ -3324,6 +3334,88 @@ async function submitUpload() {
   }
 }
 
+// Canva 링크 가져오기 — 서버가 Canva 에서 PPTX 를 받아 업로드와 같은 변환 경로로 처리 (작업 진행은 1.5초마다 확인)
+async function submitCanvaImport() {
+  const url = document.getElementById('canva-url-input').value.trim();
+  if (!url) { document.getElementById('canva-url-input').focus(); return; }
+  const btn = document.getElementById('canva-import-btn');
+  const statusEl = document.getElementById('upload-status');
+  const title = document.getElementById('upload-title-input').value.trim();
+  const show = (bg, color, html) => { statusEl.style.display = 'block'; statusEl.style.background = bg; statusEl.style.color = color; statusEl.innerHTML = html; };
+  const fail = (msg) => { btn.disabled = false; btn.innerText = '🎨 가져오기'; show('rgba(239,68,68,0.15)', '#f87171', '❌ ' + msg); };
+  btn.disabled = true;
+  btn.innerText = '⏳ 가져오는 중…';
+  show('rgba(124,58,237,0.15)', '#c4b5fd', '🎨 Canva 에 PPTX 내보내기를 요청하는 중…');
+  try {
+    const res = await fetch('/api/ppt/canva/import', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url, title, actor: myName || '발표자' }),
+    });
+    const d = await res.json();
+    if (d.status !== 'ok') return fail(d.message || 'Canva 가져오기 시작 실패');
+    const started = Date.now();
+    const tick = async () => {
+      let j;
+      try {
+        const r = await fetch('/api/ppt/canva/import?job=' + encodeURIComponent(d.job_id), { cache: 'no-store' });
+        j = await r.json();
+      } catch (e) { j = { status: 'running', message: '서버 응답 대기…' }; }
+      const sec = Math.round((Date.now() - started) / 1000);
+      if (j.status === 'ok') {
+        const rr = j.result || {};
+        show('rgba(16,185,129,0.15)', '#34d399', `✅ Canva 가져오기 완료 — 총 ${rr.total_slides}장${rr.media_count ? ` (🎬 영상 ${rr.media_count}개 자동 매핑)` : ''}, 즉시 활성화 · 2차 서버로 복제 중`);
+        btn.disabled = false; btn.innerText = '🎨 가져오기';
+        document.getElementById('canva-url-input').value = '';
+        setTimeout(async () => { closeUploadModal(); await pollPptState(); }, 900);
+        return;
+      }
+      if (j.status === 'error' || (j.status !== 'running' && j.message)) return fail(j.message || '실패');
+      if (sec > 600) return fail('10분이 지나도 끝나지 않았습니다. 자료 목록을 확인하세요.');
+      show('rgba(124,58,237,0.15)', '#c4b5fd', `⏳ ${j.message || '진행 중'} <span style="color:#94a3b8;">(${sec}초 · ${d.node})</span>`);
+      setTimeout(tick, 1500);
+    };
+    setTimeout(tick, 1200);
+  } catch (e) {
+    fail(e.message);
+  }
+}
+
+// 진행자 화면 — 지금 응답한 서버(1차 KT / 2차 s1)와 상대 서버 복제 상태
+let lastServerOkAt = 0;
+function updateServerBadge(sv, tier) {
+  const el = document.getElementById('server-badge');
+  if (!el || !sv) return;
+  lastServerOkAt = Date.now();
+  const roleKo = (r) => r === 'primary' ? '1차' : (r === 'secondary' ? '2차' : '');
+  const me = `${roleKo(sv.role)} ${sv.node}`.trim();
+  const peerName = `${roleKo(sv.peer_role)} ${sv.peer_node || '상대'}`.trim();
+  let peer, tone;
+  if (!sv.replica) { peer = '복제 꺼짐'; tone = 'warn'; }
+  else if (sv.peer_ok === false) { peer = `${peerName} 응답 없음`; tone = 'warn'; }
+  else if (sv.peer_ok === true) { peer = `${peerName} 대기 · 동기화 OK`; tone = 'ok'; }
+  else { peer = '상대 확인 중'; tone = 'ok'; }
+  if (sv.role === 'secondary') tone = 'failover';
+  const pal = { ok: ['rgba(16,185,129,0.16)', '#10b981', '#34d399', '🟢'],
+                warn: ['rgba(245,158,11,0.16)', '#f59e0b', '#fbbf24', '🟡'],
+                failover: ['rgba(249,115,22,0.18)', '#f97316', '#fdba74', '🟠'] }[tone];
+  el.style.background = pal[0]; el.style.borderColor = pal[1]; el.style.color = pal[2];
+  el.textContent = `${pal[3]} ${me} 서빙${sv.role === 'secondary' ? ' (1차 장애 → 2차 전환)' : ''} · ${peer}`;
+  el.title = [
+    `응답 서버: ${me} (${tier || '직접 접속'})`,
+    `상대 서버: ${peerName} — ${sv.peer_ok === true ? '정상' : (sv.peer_ok === false ? '응답 없음' : '확인 중')}${sv.peer_last_ok_sec != null ? ` (마지막 응답 ${sv.peer_last_ok_sec}초 전)` : ''}`,
+    `마지막 덱 복제: ${sv.last_deck_push || '없음'}${sv.pending_decks ? ` · 대기 ${sv.pending_decks}개` : ''}`,
+    `Canva 가져오기: ${sv.canva === 'local' ? '이 서버에서 직접' : (sv.canva === 'peer' ? '상대 서버 경유' : '불가')}`,
+    '1차가 응답하지 않으면 2초 안에 2차로 자동 전환됩니다.',
+  ].join('\n');
+}
+setInterval(() => {
+  const el = document.getElementById('server-badge');
+  if (el && lastServerOkAt && Date.now() - lastServerOkAt > 4000) {
+    el.style.background = 'rgba(239,68,68,0.18)'; el.style.borderColor = '#ef4444'; el.style.color = '#fca5a5';
+    el.textContent = '🔴 서버 응답 없음 — 2차로 전환 중…';
+  }
+}, 1000);
+
 // 동기화 모드 토글
 function toggleSyncMode() {
   isSyncOn = !isSyncOn;
@@ -3456,6 +3548,7 @@ async function pollPptState(forceFromSync = false) {
     const res = await fetch('/api/ppt/state?' + q.toString(), { cache: 'no-store' });
     if (!res.ok) return;
     const d = await res.json();
+    updateServerBadge(d.server, res.headers.get('X-Figteam-Upstream'));
     if (d.server_now) updateClockCalibration(d.server_now, performance.now() - t0);
 
     // 1. 진행자 · 잠금 · 페이싱 모드 · 접속자 · 공유화면 준비 현황 · CDN 상태 표시

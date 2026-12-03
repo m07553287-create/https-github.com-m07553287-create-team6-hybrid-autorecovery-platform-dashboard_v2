@@ -13,12 +13,16 @@ import re
 import json
 import time
 import shutil
+import socket
 import secrets
+import tarfile
+import tempfile
 import zipfile
 import threading
 import subprocess
 import urllib.parse
 import urllib.request
+import urllib.error
 import xml.etree.ElementTree as ET
 from datetime import datetime
 from email.parser import BytesParser
@@ -873,6 +877,8 @@ def default_state():
 
 def load_state():
     st = default_state()
+    # 재시작한 쪽이 "방금 바뀐 것"처럼 보이면 복제 상대의 최신 상태를 덮어쓴다 → 저장된 시각(없으면 0)을 쓴다
+    st["last_updated"] = 0.0
     if os.path.isfile(STATE_FILE):
         try:
             saved = json.loads(open(STATE_FILE, encoding="utf-8").read())
@@ -880,7 +886,7 @@ def load_state():
                 "active_deck_id", "active_deck_name", "active_deck_type",
                 "deck_version", "aspect_ratio",
                 "slides", "media", "current_slide", "total_slides", "presenter",
-                "presenter_lock", "updated_by", "web_embeds",
+                "presenter_lock", "updated_by", "web_embeds", "last_updated",
             ):
                 if k in saved:
                     st[k] = saved[k]
@@ -924,6 +930,7 @@ def save_state_locked():
         os.replace(tmp, STATE_FILE)
     except Exception:
         pass
+    replica_schedule_state()
 
 
 ppt_state = load_state()
@@ -1279,6 +1286,620 @@ def reprocess_pptx_deck(deck_id: str, re_render_slides: bool = True) -> dict:
     return meta
 
 
+# ─────────────────────────────────────────────────────────────────────────────
+# 1차(KT)·2차(s1) 상호 복제 — 덱 폴더와 발표 상태를 서로 밀어 넣어, 어느 쪽이 받아도 같은 화면을 이어간다.
+#   PPT_PEER_URL      상대 서버 주소 (KT → http://10.200.0.2:18097, s1 → http://10.200.0.5:18094)
+#   PPT_REPLICA_TOKEN 양쪽 공유 토큰 (EnvironmentFile 로만 주입, 저장소·로그에 남기지 않음)
+#   PPT_NODE_NAME / PPT_NODE_ROLE  진행자 화면 표시용 (예: ktk8s-w1 / primary)
+# ─────────────────────────────────────────────────────────────────────────────
+PEER_URL = os.environ.get("PPT_PEER_URL", "").rstrip("/")
+REPLICA_TOKEN = os.environ.get("PPT_REPLICA_TOKEN", "")
+NODE_NAME = os.environ.get("PPT_NODE_NAME", "") or socket.gethostname()
+NODE_ROLE = os.environ.get("PPT_NODE_ROLE", "")
+REPLICA_MAX_DECK_BYTES = 1024 * 1024 * 1024
+REPLICA_STATE_KEYS = (
+    "active_deck_id", "active_deck_name", "active_deck_type", "deck_version", "aspect_ratio",
+    "slides", "media", "current_slide", "total_slides", "presenter",
+    "presenter_lock", "updated_by", "last_updated", "web_embeds",
+)
+DECK_ID_RE = re.compile(r"deck_[A-Za-z0-9_-]{6,60}")
+
+_replica_tls = threading.local()
+_replica_state_evt = threading.Event()
+_replica_deck_lock = threading.Lock()
+replica_status = {
+    "peer_ok": None,        # None=미설정/미확인, True/False
+    "peer_node": "",
+    "peer_role": "",
+    "last_ok_at": 0.0,
+    "last_error": "",
+    "last_state_push_at": 0.0,
+    "last_deck_push": "",
+    "pending_decks": 0,
+}
+
+
+def replica_enabled() -> bool:
+    return bool(PEER_URL and REPLICA_TOKEN)
+
+
+def replica_token_ok(handler) -> bool:
+    got = handler.headers.get("X-Figteam-Replica", "")
+    return bool(REPLICA_TOKEN) and secrets.compare_digest(got, REPLICA_TOKEN)
+
+
+def _mark_peer(ok: bool, err: str = "", info: dict = None):
+    replica_status["peer_ok"] = ok
+    if ok:
+        replica_status["last_ok_at"] = time.time()
+        replica_status["last_error"] = ""
+    else:
+        replica_status["last_error"] = (err or "")[:200]
+    if info:
+        replica_status["peer_node"] = str(info.get("node") or replica_status["peer_node"])[:40]
+        replica_status["peer_role"] = str(info.get("role") or replica_status["peer_role"])[:20]
+
+
+def _peer_request(path: str, data=None, ctype: str = "application/json", timeout: float = 8.0, length: int = None,
+                  extra_headers: dict = None) -> dict:
+    """상대 서버 호출. data: dict(JSON) | bytes | 파일 객체."""
+    headers = {"X-Figteam-Replica": REPLICA_TOKEN, "X-Figteam-From": NODE_NAME}
+    if extra_headers:
+        headers.update(extra_headers)
+    body = None
+    if isinstance(data, dict):
+        body = json.dumps(data, ensure_ascii=False).encode("utf-8")
+        headers["Content-Type"] = "application/json"
+    elif data is not None:
+        body = data
+        headers["Content-Type"] = ctype
+        if length is not None:
+            headers["Content-Length"] = str(length)
+    req = urllib.request.Request(PEER_URL + path, data=body, headers=headers, method="POST" if data is not None else "GET")
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            return json.loads(resp.read().decode("utf-8") or "{}")
+    except urllib.error.HTTPError as e:
+        try:
+            msg = json.loads(e.read().decode("utf-8") or "{}").get("message") or ""
+        except Exception:
+            msg = ""
+        raise RuntimeError(f"상대 서버 {e.code}: {msg or e.reason}") from None
+
+
+def replica_schedule_state():
+    """save_state_locked 끝에서 호출 — 상대가 보낸 상태를 적용하는 중이면 되돌려 보내지 않는다."""
+    if replica_enabled() and not getattr(_replica_tls, "applying", False):
+        _replica_state_evt.set()
+
+
+def _state_snapshot_locked() -> dict:
+    snap = {k: ppt_state.get(k) for k in REPLICA_STATE_KEYS}
+    snap["origin"] = NODE_NAME
+    return snap
+
+
+def _replica_state_loop():
+    """최신 상태만 보낸다(중간 변경은 합쳐짐). 상대가 죽어 있으면 3초마다 다시 시도 → 살아나는 즉시 따라잡음."""
+    while True:
+        _replica_state_evt.wait()
+        _replica_state_evt.clear()
+        with ppt_lock:
+            snap = _state_snapshot_locked()
+        try:
+            res = _peer_request("/api/ppt/replica/state", snap, timeout=5)
+            _mark_peer(True, info=res)
+            replica_status["last_state_push_at"] = time.time()
+            need = str(res.get("need_deck") or "")
+            if need and DECK_ID_RE.fullmatch(need):
+                if replicate_deck_sync(need):
+                    _replica_state_evt.set()   # 덱이 도착했으니 상태를 다시 보낸다
+        except Exception as e:
+            _mark_peer(False, f"state: {e}")
+            time.sleep(3)
+            _replica_state_evt.set()
+
+
+def _deck_version(deck_id: str) -> int:
+    try:
+        meta = json.loads(open(os.path.join(DECKS_DIR, deck_id, "manifest.json"), encoding="utf-8").read())
+        return int(meta.get("version") or 0)
+    except Exception:
+        return 0
+
+
+def _local_deck_versions() -> dict:
+    out = {}
+    if os.path.isdir(DECKS_DIR):
+        for did in os.listdir(DECKS_DIR):
+            if DECK_ID_RE.fullmatch(did) and os.path.isfile(os.path.join(DECKS_DIR, did, "manifest.json")):
+                out[did] = _deck_version(did)
+    return out
+
+
+def replicate_deck_sync(deck_id: str) -> bool:
+    """덱 폴더를 tar.gz 로 묶어 상대에게 보낸다 (임시 파일 경유 — 메모리에 통째로 올리지 않음)."""
+    if not replica_enabled() or not DECK_ID_RE.fullmatch(deck_id or ""):
+        return False
+    dpath = os.path.join(DECKS_DIR, deck_id)
+    if not os.path.isfile(os.path.join(dpath, "manifest.json")):
+        return False
+    with _replica_deck_lock:
+        tmp = tempfile.NamedTemporaryFile(prefix="ppt-replica-", suffix=".tar.gz", delete=False)
+        try:
+            with tarfile.open(fileobj=tmp, mode="w:gz", compresslevel=1) as tf:
+                tf.add(dpath, arcname=deck_id)
+            tmp.flush()
+            size = tmp.tell()
+            tmp.close()
+            if size > REPLICA_MAX_DECK_BYTES:
+                raise RuntimeError(f"덱이 너무 큼 ({size // 1048576}MB)")
+            with open(tmp.name, "rb") as fh:
+                res = _peer_request(
+                    "/api/ppt/replica/deck?deck_id=" + urllib.parse.quote(deck_id), fh,
+                    ctype="application/gzip", timeout=300, length=size,
+                    extra_headers={"X-Deck-Version": str(_deck_version(deck_id))},
+                )
+            if res.get("status") != "ok":
+                raise RuntimeError(res.get("message") or "상대 서버 거부")
+            _mark_peer(True, info=res)
+            replica_status["last_deck_push"] = f"{deck_id} @ {datetime.now().strftime('%H:%M:%S')}"
+            return True
+        except Exception as e:
+            _mark_peer(False, f"deck {deck_id}: {e}")
+            return False
+        finally:
+            try:
+                os.unlink(tmp.name)
+            except Exception:
+                pass
+
+
+def replicate_deck_async(deck_id: str):
+    if replica_enabled():
+        threading.Thread(target=replicate_deck_sync, args=(deck_id,), daemon=True, name="replica-deck").start()
+
+
+def replicate_deck_delete_async(deck_id: str):
+    if not replica_enabled():
+        return
+
+    def _w():
+        try:
+            _mark_peer(True, info=_peer_request("/api/ppt/replica/deck-delete", {"deck_id": deck_id}, timeout=10))
+        except Exception as e:
+            _mark_peer(False, f"delete {deck_id}: {e}")
+    threading.Thread(target=_w, daemon=True, name="replica-del").start()
+
+
+def _replica_reconcile_loop():
+    """30초마다 상대의 덱 목록·상태 시각을 비교 — 상대에 없거나 오래된 덱은 밀어 넣고, 내 상태가 더 새로우면 보낸다.
+    (한쪽이 내려가 있던 동안 생긴 변경도 다시 살아나면 합쳐진다)"""
+    time.sleep(5)
+    while True:
+        try:
+            res = _peer_request("/api/ppt/replica/decks", timeout=8)
+            _mark_peer(True, info=res)
+            peer_decks = res.get("decks") or {}
+            mine = _local_deck_versions()
+            todo = [d for d, v in mine.items() if int(peer_decks.get(d, -1)) < v]
+            replica_status["pending_decks"] = len(todo)
+            for did in todo:
+                replicate_deck_sync(did)
+            replica_status["pending_decks"] = 0
+            with ppt_lock:
+                mine_ts = float(ppt_state.get("last_updated") or 0)
+            if mine_ts > float(res.get("last_updated") or 0) + 0.001:
+                _replica_state_evt.set()
+        except Exception as e:
+            _mark_peer(False, f"reconcile: {e}")
+        time.sleep(30)
+
+
+def refresh_active_from_manifest_locked(deck_id: str) -> bool:
+    """활성 덱의 슬라이드·미디어를 로컬 manifest 기준으로 다시 맞춘다 (ppt_lock 보유)."""
+    mpath = os.path.join(DECKS_DIR, deck_id, "manifest.json")
+    if not os.path.isfile(mpath):
+        return False
+    meta = json.loads(open(mpath, encoding="utf-8").read())
+    ppt_state["slides"] = meta.get("slides", [])
+    ppt_state["media"] = meta.get("media", [])
+    ppt_state["aspect_ratio"] = float(meta.get("aspect_ratio") or (16.0 / 9.0))
+    ppt_state["deck_version"] = int(meta.get("version") or 1)
+    ppt_state["total_slides"] = int(meta.get("slides_count") or len(ppt_state["slides"]))
+    ppt_state["current_slide"] = max(1, min(int(ppt_state.get("current_slide") or 1), max(1, ppt_state["total_slides"])))
+    return True
+
+
+def replica_apply_state(snap: dict) -> dict:
+    """상대가 보낸 상태 적용 — 더 새로운 것만. 덱이 아직 없으면 need_deck 으로 먼저 달라고 한다."""
+    with ppt_lock:
+        local_ts = float(ppt_state.get("last_updated") or 0)
+        in_ts = float(snap.get("last_updated") or 0)
+        if in_ts <= local_ts:
+            return {"applied": False, "reason": "stale"}
+        did = str(snap.get("active_deck_id") or "default")
+        if did != "default" and not os.path.isfile(os.path.join(DECKS_DIR, did, "manifest.json")):
+            return {"applied": False, "need_deck": did}
+        prev = (ppt_state.get("active_deck_id"), ppt_state.get("current_slide"))
+        for k in REPLICA_STATE_KEYS:
+            if k in snap:
+                ppt_state[k] = snap[k]
+        if did != "default":
+            refresh_active_from_manifest_locked(did)
+        if prev != (ppt_state.get("active_deck_id"), ppt_state.get("current_slide")):
+            ppt_state["media_state"] = default_media_state(ppt_state["current_slide"])
+        _replica_tls.applying = True
+        try:
+            save_state_locked()
+        finally:
+            _replica_tls.applying = False
+        notify_state_change_locked()
+    return {"applied": True}
+
+
+def replica_receive_deck(handler, deck_id: str) -> dict:
+    """tar.gz 를 받아 안전하게 풀고(경로 탈출·링크 거부) 기존 덱과 원자적으로 교체."""
+    if not DECK_ID_RE.fullmatch(deck_id or ""):
+        raise DeckInputError("잘못된 덱 ID")
+    length = int(handler.headers.get("Content-Length", 0))
+    if length <= 0 or length > REPLICA_MAX_DECK_BYTES:
+        raise DeckInputError("크기 오류")
+    try:
+        in_ver = int(handler.headers.get("X-Deck-Version", "0") or 0)
+    except ValueError:
+        in_ver = 0
+    os.makedirs(DECKS_DIR, exist_ok=True)
+    tmp = tempfile.NamedTemporaryFile(dir=DECKS_DIR, prefix=".rx-", suffix=".tar.gz", delete=False)
+    staging = os.path.join(DECKS_DIR, f".incoming_{deck_id}_{secrets.token_hex(3)}")
+    try:
+        remaining = length
+        while remaining > 0:
+            chunk = handler.rfile.read(min(1048576, remaining))
+            if not chunk:
+                raise DeckInputError("전송 중단")
+            tmp.write(chunk)
+            remaining -= len(chunk)
+        tmp.close()
+        if in_ver and _deck_version(deck_id) >= in_ver:
+            return {"status": "ok", "skipped": True}
+        os.makedirs(staging)
+        with tarfile.open(tmp.name, "r:gz") as tf:
+            for m in tf.getmembers():
+                parts = m.name.split("/")
+                if (parts[0] != deck_id or m.name.startswith("/") or ".." in parts
+                        or not (m.isfile() or m.isdir())):
+                    raise DeckInputError(f"허용되지 않는 항목: {m.name[:80]}")
+            tf.extractall(staging, filter="data") if hasattr(tarfile, "data_filter") else tf.extractall(staging)
+        src = os.path.join(staging, deck_id)
+        if not os.path.isfile(os.path.join(src, "manifest.json")):
+            raise DeckInputError("manifest.json 없음")
+        dst = os.path.join(DECKS_DIR, deck_id)
+        old = dst + f".old-{secrets.token_hex(3)}"
+        if os.path.isdir(dst):
+            os.rename(dst, old)
+        os.rename(src, dst)
+        shutil.rmtree(old, ignore_errors=True)
+        with ppt_lock:
+            if ppt_state.get("active_deck_id") == deck_id and refresh_active_from_manifest_locked(deck_id):
+                notify_state_change_locked()
+        return {"status": "ok", "deck_id": deck_id, "version": _deck_version(deck_id)}
+    finally:
+        shutil.rmtree(staging, ignore_errors=True)
+        try:
+            os.unlink(tmp.name)
+        except Exception:
+            pass
+
+
+def replica_delete_deck(deck_id: str) -> dict:
+    """상대에서 지운 덱을 여기서도 지운다 (되돌려 보내지 않음)."""
+    if not DECK_ID_RE.fullmatch(deck_id or ""):
+        raise DeckInputError("잘못된 덱 ID")
+    dpath = os.path.join(DECKS_DIR, deck_id)
+    if os.path.isdir(dpath):
+        shutil.rmtree(dpath, ignore_errors=True)
+    with ppt_lock:
+        if ppt_state.get("active_deck_id") == deck_id:
+            keep_ts = ppt_state.get("last_updated")
+            for k, v in default_state().items():
+                if k in REPLICA_STATE_KEYS or k == "media_state":
+                    ppt_state[k] = v
+            ppt_state["last_updated"] = keep_ts
+            _replica_tls.applying = True
+            try:
+                save_state_locked()
+            finally:
+                _replica_tls.applying = False
+            notify_state_change_locked()
+    return {"status": "ok", "deleted": deck_id}
+
+
+def replica_public_status() -> dict:
+    """진행자 화면·대시보드용 (토큰·주소 등 내부 값은 내보내지 않음)."""
+    return {
+        "node": NODE_NAME,
+        "role": NODE_ROLE,
+        "replica": replica_enabled(),
+        "peer_ok": replica_status["peer_ok"],
+        "peer_node": replica_status["peer_node"],
+        "peer_role": replica_status["peer_role"],
+        "peer_last_ok_sec": round(time.time() - replica_status["last_ok_at"], 1) if replica_status["last_ok_at"] else None,
+        "last_deck_push": replica_status["last_deck_push"],
+        "pending_decks": replica_status["pending_decks"],
+        "canva": canva_mode(),
+    }
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Canva 링크 → PPTX 자동 가져오기
+#   Canva CLI(@canva/cli)가 로그인된 서버는 직접 내보내고, 없는 서버는 상대 서버에 내보내기를 맡긴 뒤
+#   받은 PPTX 를 업로드와 같은 경로(build_deck)로 처리 → 영상(YouTube)·WEP_CLIP 웹 시연·보정 폰트 그대로.
+# ─────────────────────────────────────────────────────────────────────────────
+_canva_cli_env = os.environ.get("PPT_CANVA_CLI", "").strip()
+if _canva_cli_env.lower() in ("none", "off", "0"):
+    CANVA_CLI = ""                                   # 명시적으로 끔 → 상대 서버에 맡김
+elif _canva_cli_env:
+    CANVA_CLI = _canva_cli_env if os.access(_canva_cli_env, os.X_OK) else ""
+else:
+    CANVA_CLI = shutil.which("canva") or ""
+CANVA_DESIGN_RE = re.compile(r"canva\.com/design/([A-Za-z0-9_-]{8,40})")
+CANVA_BARE_ID_RE = re.compile(r"D[A-Za-z0-9_-]{8,20}")
+CANVA_SHORT_HOSTS = ("canva.link", "www.canva.link")
+CANVA_DOWNLOAD_HOST_SUFFIXES = (".canva.com", ".amazonaws.com", ".canva-apps.com")
+canva_jobs = {}
+canva_jobs_lock = threading.Lock()
+
+
+def canva_mode() -> str:
+    if CANVA_CLI:
+        return "local"
+    return "peer" if replica_enabled() else "none"
+
+
+def canva_design_id(raw: str) -> str:
+    raw = (raw or "").strip()
+    if CANVA_BARE_ID_RE.fullmatch(raw):
+        return raw
+    m = CANVA_DESIGN_RE.search(raw)
+    if m:
+        return m.group(1)
+    u = urllib.parse.urlparse(raw)
+    if u.scheme == "https" and (u.hostname or "").lower() in CANVA_SHORT_HOSTS:
+        req = urllib.request.Request(raw, method="GET", headers={"User-Agent": "figteam-ppt"})
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            m = CANVA_DESIGN_RE.search(resp.geturl())
+            if m:
+                return m.group(1)
+    raise DeckInputError("Canva 디자인 링크를 인식하지 못했습니다 (canva.com/design/… 또는 canva.link/…).")
+
+
+def _canva_cli(args: list, body: dict = None, timeout: int = 60) -> dict:
+    cmd = [CANVA_CLI, "api", *args]
+    if body is not None:
+        cmd += ["--body", json.dumps(body)]
+    env = dict(os.environ)
+    env.setdefault("NO_COLOR", "1")
+    proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, env=env)
+    out = proc.stdout or ""
+    i, j = out.find("{"), out.rfind("}")
+    if i < 0 or j < i:
+        raise RuntimeError("Canva CLI 응답 없음 — 서버에서 `canva login --mode manual` 이 필요할 수 있습니다. "
+                           + (proc.stderr or "")[-200:])
+    res = json.loads(out[i:j + 1])
+    if not res.get("ok"):
+        raise RuntimeError("Canva API 오류: " + json.dumps(res.get("error") or res, ensure_ascii=False)[:300])
+    return res.get("data") or {}
+
+
+def canva_export_pptx_local(design_id: str, progress=None) -> dict:
+    if not CANVA_CLI:
+        raise RuntimeError("이 서버에는 Canva CLI 가 없습니다.")
+    title = ""
+    try:
+        title = str(((_canva_cli(["get", f"/v1/designs/{design_id}"]).get("design") or {}).get("title")) or "")
+    except Exception as e:
+        raise RuntimeError(f"디자인을 열 수 없습니다 ({design_id}): {e}")
+    job = (_canva_cli(["post", "/v1/exports"], {"design_id": design_id, "format": {"type": "pptx"}}).get("job") or {})
+    job_id = job.get("id")
+    if not job_id:
+        raise RuntimeError("Canva 내보내기 작업을 만들지 못했습니다.")
+    deadline = time.time() + 300
+    while time.time() < deadline:
+        status = job.get("status")
+        if status == "success":
+            urls = job.get("urls") or []
+            if not urls:
+                raise RuntimeError("내보내기 결과 주소가 비어 있습니다.")
+            return {"title": title, "urls": urls}
+        if status == "failed":
+            raise RuntimeError("Canva 내보내기 실패: " + json.dumps(job.get("error") or {}, ensure_ascii=False)[:200])
+        if progress:
+            progress(f"Canva에서 PPTX 만드는 중… ({int(300 - (deadline - time.time()))}초)")
+        time.sleep(2)
+        job = (_canva_cli(["get", f"/v1/exports/{job_id}"]).get("job") or {})
+    raise RuntimeError("Canva 내보내기 시간 초과 (5분)")
+
+
+def _download_canva_file(url: str) -> bytes:
+    host = (urllib.parse.urlparse(url).hostname or "").lower()
+    if not urllib.parse.urlparse(url).scheme == "https" or not host.endswith(CANVA_DOWNLOAD_HOST_SUFFIXES):
+        raise RuntimeError(f"예상하지 못한 다운로드 주소: {host}")
+    with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "figteam-ppt"}), timeout=120) as resp:
+        data = resp.read(MAX_UPLOAD_BYTES + 1)
+    if len(data) > MAX_UPLOAD_BYTES:
+        raise RuntimeError("Canva 파일이 200MB 를 넘습니다.")
+    return data
+
+
+def _canva_job_update(job_id: str, **kw):
+    with canva_jobs_lock:
+        canva_jobs.setdefault(job_id, {}).update(kw, updated_at=time.time())
+
+
+def _canva_import_worker(job_id: str, design_id: str, title: str, actor: str):
+    try:
+        prog = (lambda msg: _canva_job_update(job_id, message=msg))
+        if CANVA_CLI:
+            _canva_job_update(job_id, phase="export", message=f"Canva 내보내기 시작 ({NODE_NAME})")
+            exp = canva_export_pptx_local(design_id, progress=prog)
+        elif replica_enabled():
+            _canva_job_update(job_id, phase="export", message="Canva 로그인된 상대 서버에 내보내기 요청 중…")
+            exp = _peer_request("/api/ppt/replica/canva-export", {"design_id": design_id}, timeout=330)
+            if exp.get("status") != "ok":
+                raise RuntimeError(exp.get("message") or "상대 서버 내보내기 실패")
+        else:
+            raise RuntimeError("Canva 로그인된 서버가 없습니다 (s1 에서 `canva login --mode manual`).")
+        _canva_job_update(job_id, phase="download", message="PPTX 내려받는 중…")
+        data = _download_canva_file(exp["urls"][0])
+        name = (title or exp.get("title") or design_id).strip()
+        _canva_job_update(job_id, phase="convert", message=f"슬라이드 변환 중… ({len(data) // 1048576}MB)")
+        res = build_deck([{"filename": re.sub(r'[\\/:*?"<>|]+', "_", name)[:80] + ".pptx", "data": data}], name, actor)
+        _canva_job_update(job_id, phase="done", status="ok", message="완료", result=res)
+    except Exception as e:
+        _canva_job_update(job_id, phase="error", status="error", message=str(e)[:400])
+
+
+def start_canva_import(raw_url: str, title: str, actor: str) -> dict:
+    design_id = canva_design_id(raw_url)
+    if canva_mode() == "none":
+        raise DeckInputError("Canva 로그인된 서버가 없습니다.")
+    with canva_jobs_lock:
+        busy = [j for j in canva_jobs.values() if j.get("status") == "running"]
+        if busy:
+            raise DeckInputError("이미 Canva 가져오기가 진행 중입니다.")
+        for k in [k for k, v in canva_jobs.items() if time.time() - v.get("updated_at", 0) > 3600]:
+            canva_jobs.pop(k, None)
+    job_id = "cv_" + secrets.token_hex(4)
+    _canva_job_update(job_id, status="running", phase="queued", design_id=design_id, node=NODE_NAME,
+                      message="대기 중", started_at=time.time())
+    threading.Thread(target=_canva_import_worker, args=(job_id, design_id, (title or "").strip(), actor),
+                     daemon=True, name="canva-import").start()
+    return {"status": "ok", "job_id": job_id, "design_id": design_id, "node": NODE_NAME}
+
+
+class DeckInputError(ValueError):
+    """사용자 입력 문제(형식·빈 결과) — HTTP 400 으로 돌려준다."""
+
+
+def build_deck(files: list, raw_title: str = "", actor: str = "발표자") -> dict:
+    """업로드 파일(또는 Canva 에서 받은 PPTX)로 덱을 만들고 즉시 활성화한다. 실패하면 덱 폴더를 지운다.
+    files: [{"filename": str, "data": bytes}, ...]"""
+    raw_title = (raw_title or "").strip()
+    actor = (actor or "발표자").strip()[:24]
+    deck_path = None
+    try:
+        deck_id = "deck_" + datetime.now().strftime("%Y%m%d_%H%M%S") + "_" + secrets.token_hex(3)
+        deck_path = os.path.join(DECKS_DIR, deck_id)
+        os.makedirs(deck_path, exist_ok=True)
+
+        main_file = files[0]
+        fname = os.path.basename(main_file.get("filename", "slides"))
+        fext = os.path.splitext(fname)[1].lower()
+        deck_title = raw_title if raw_title else os.path.splitext(fname)[0]
+        ver = int(time.time())
+        slides = []
+        media_items = []
+        aspect_ratio = 16.0 / 9.0
+
+        if fext in (".pptx", ".ppt"):
+            src_path = os.path.join(deck_path, "source" + fext)
+            with open(src_path, "wb") as f:
+                f.write(main_file["data"])
+            pdf_path = convert_pptx_to_pdf(src_path, deck_path)
+            slides = convert_pdf_to_pngs(pdf_path, deck_path, deck_id, ver=ver)
+            if fext == ".pptx":
+                media_items, aspect_ratio = extract_pptx_media(src_path, deck_path, deck_id)
+        elif fext == ".pdf":
+            pdf_path = os.path.join(deck_path, "source.pdf")
+            with open(pdf_path, "wb") as f:
+                f.write(main_file["data"])
+            slides = convert_pdf_to_pngs(pdf_path, deck_path, deck_id, ver=ver)
+        elif fext == ".zip":
+            zip_path = os.path.join(deck_path, "source.zip")
+            with open(zip_path, "wb") as f:
+                f.write(main_file["data"])
+            with zipfile.ZipFile(zip_path, "r") as zf:
+                img_names = [
+                    n for n in zf.namelist()
+                    if not n.startswith("__MACOSX")
+                    and not n.endswith("/")
+                    and os.path.splitext(n)[1].lower() in (".png", ".jpg", ".jpeg", ".webp")
+                ]
+                img_names.sort(key=num_sort_key)
+                for idx, iname in enumerate(img_names, start=1):
+                    out_ext = os.path.splitext(iname)[1].lower()
+                    out_fname = f"slide-{idx:03d}{out_ext}"
+                    with open(os.path.join(deck_path, out_fname), "wb") as out_f:
+                        out_f.write(zf.read(iname))
+                    slides.append(f"/uploads/decks/{deck_id}/{out_fname}")
+        elif fext in (".png", ".jpg", ".jpeg", ".webp"):
+            for idx, sf in enumerate(files, start=1):
+                sext = os.path.splitext(sf.get("filename", ".png"))[1].lower()
+                if sext not in (".png", ".jpg", ".jpeg", ".webp"):
+                    continue
+                out_fname = f"slide-{idx:03d}{sext}"
+                with open(os.path.join(deck_path, out_fname), "wb") as out_f:
+                    out_f.write(sf["data"])
+                slides.append(f"/uploads/decks/{deck_id}/{out_fname}")
+        else:
+            raise DeckInputError("지원 형식: PPTX, PPT, PDF, ZIP, PNG/JPG/WEBP")
+
+        if not slides:
+            raise DeckInputError("슬라이드 이미지를 생성하지 못했습니다.")
+
+        manifest = {
+            "id": deck_id,
+            "name": deck_title,
+            "type": "custom",
+            "slides_count": len(slides),
+            "media_count": len(media_items),
+            "aspect_ratio": aspect_ratio,
+            "version": ver,
+            "created_at": datetime.now().strftime("%Y-%m-%d %H:%M"),
+            "uploaded_by": actor,
+            "slides": slides,
+            "media": media_items,
+        }
+        with open(os.path.join(deck_path, "manifest.json"), "w", encoding="utf-8") as mf:
+            json.dump(manifest, mf, ensure_ascii=False, indent=2)
+
+        with ppt_lock:
+            ppt_state["active_deck_id"] = deck_id
+            ppt_state["active_deck_name"] = deck_title
+            ppt_state["active_deck_type"] = "custom"
+            ppt_state["deck_version"] = ver
+            ppt_state["aspect_ratio"] = aspect_ratio
+            ppt_state["slides"] = slides
+            ppt_state["media"] = media_items
+            ppt_state["media_state"] = default_media_state(1)
+            ppt_state["total_slides"] = len(slides)
+            ppt_state["current_slide"] = 1
+            ppt_state["cdn_published"] = False
+            ppt_state["cdn_status"] = "pushing" if git_cdn_enabled() else "idle"
+            ppt_state["cdn_error"] = ""
+            ppt_state["last_updated"] = time.time()
+            ppt_state["updated_by"] = actor
+            save_state_locked()
+
+        if git_cdn_enabled():
+            publish_deck_to_git_async(deck_id)
+    except Exception:
+        if deck_path and os.path.isdir(deck_path):
+            shutil.rmtree(deck_path, ignore_errors=True)
+        raise
+
+    replicate_deck_async(deck_id)
+    return {
+        "status": "ok",
+        "deck_id": deck_id,
+        "name": deck_title,
+        "total_slides": len(slides),
+        "media_count": len(media_items),
+        "cdn_status": "pushing" if git_cdn_enabled() else "idle",
+    }
+
+
 class PptHandler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
 
@@ -1408,7 +2029,29 @@ class PptHandler(BaseHTTPRequestHandler):
                 "video_overlay": True,
                 "git_cdn": git_cdn_enabled(),
                 "sse": True,
+                "server": replica_public_status(),
             })
+            return
+
+        if path == "/api/ppt/replica/decks":
+            if not replica_token_ok(self):
+                self.send_json({"status": "error", "message": "Not found"}, status=404)
+                return
+            with ppt_lock:
+                ts = float(ppt_state.get("last_updated") or 0)
+            self.send_json({"status": "ok", "node": NODE_NAME, "role": NODE_ROLE,
+                            "decks": _local_deck_versions(), "last_updated": ts})
+            return
+
+        if path == "/api/ppt/canva/import":
+            job_id = (qs.get("job", [""])[0] or "")[:24]
+            with canva_jobs_lock:
+                job = dict(canva_jobs.get(job_id) or {})
+            if not job:
+                self.send_json({"status": "error", "message": "작업을 찾을 수 없습니다 (서버가 전환되었을 수 있음 — 자료 목록을 확인하세요).",
+                                "node": NODE_NAME}, status=404)
+                return
+            self.send_json(dict(job, job_id=job_id))
             return
 
         if path == "/api/ppt/events":
@@ -1632,6 +2275,7 @@ class PptHandler(BaseHTTPRequestHandler):
                 snap.pop("participants", None)
                 snap.pop("web_embeds", None)
                 snap.update(web_sync_fields_locked())
+            snap["server"] = replica_public_status()
             self.send_json(snap)
             return
 
@@ -1648,6 +2292,7 @@ class PptHandler(BaseHTTPRequestHandler):
     def do_POST(self):
         parsed = urllib.parse.urlparse(self.path)
         path = parsed.path
+        qs = urllib.parse.parse_qs(parsed.query)
 
         if path == "/api/ppt/action":
             length = int(self.headers.get("Content-Length", 0))
@@ -1991,6 +2636,7 @@ class PptHandler(BaseHTTPRequestHandler):
                     self.send_json({"status": "error", "message": "재처리할 수 없는 덱 ID입니다."}, status=400)
                     return
                 meta = reprocess_pptx_deck(target_did, re_render_slides=re_render)
+                replicate_deck_async(target_did)
                 if git_cdn_enabled():
                     publish_deck_to_git_async(target_did)
                 self.send_json({
@@ -2067,6 +2713,7 @@ class PptHandler(BaseHTTPRequestHandler):
                         save_state_locked()
                 if git_cdn_enabled():
                     publish_deck_to_git_async(target_did)
+                replicate_deck_async(target_did)
                 self.send_json({"status": "ok", "deck_id": target_did, "slides_count": len(slides), "media_count": len(meta.get("media", []))})
             except Exception as e:
                 self.send_json({"status": "error", "message": str(e)}, status=500)
@@ -2088,6 +2735,7 @@ class PptHandler(BaseHTTPRequestHandler):
                 shutil.rmtree(dpath, ignore_errors=True)
                 if git_cdn_enabled():
                     unpublish_deck_from_git_async(target_did)
+                replicate_deck_delete_async(target_did)
                 with ppt_lock:
                     if ppt_state.get("active_deck_id") == target_did:
                         ppt_state["active_deck_id"] = "default"
@@ -2107,6 +2755,51 @@ class PptHandler(BaseHTTPRequestHandler):
                 self.send_json({"status": "error", "message": str(e)}, status=400)
             return
 
+        if path == "/api/ppt/canva/import":
+            length = int(self.headers.get("Content-Length", 0))
+            try:
+                data = json.loads(self.rfile.read(length).decode("utf-8", errors="replace") if 0 < length < 65536 else "{}")
+                self.send_json(start_canva_import(str(data.get("url") or ""), str(data.get("title") or ""),
+                                                  str(data.get("actor") or "발표자")))
+            except DeckInputError as e:
+                self.send_json({"status": "error", "message": str(e)}, status=400)
+            except Exception as e:
+                self.send_json({"status": "error", "message": str(e)}, status=500)
+            return
+
+        if path.startswith("/api/ppt/replica/"):
+            if not replica_token_ok(self):
+                self.send_json({"status": "error", "message": "Not found"}, status=404)
+                return
+            _mark_peer(True, info={"node": self.headers.get("X-Figteam-From", "")})
+            try:
+                if path == "/api/ppt/replica/deck":
+                    res = replica_receive_deck(self, (qs.get("deck_id", [""])[0] or ""))
+                    res.update(node=NODE_NAME, role=NODE_ROLE)
+                    self.send_json(res)
+                    return
+                length = int(self.headers.get("Content-Length", 0))
+                data = json.loads(self.rfile.read(length).decode("utf-8", errors="replace") if 0 < length < 8 * 1048576 else "{}")
+                if path == "/api/ppt/replica/state":
+                    res = replica_apply_state(data)
+                elif path == "/api/ppt/replica/deck-delete":
+                    res = replica_delete_deck(str(data.get("deck_id") or ""))
+                elif path == "/api/ppt/replica/canva-export":
+                    did = str(data.get("design_id") or "")
+                    if not CANVA_BARE_ID_RE.fullmatch(did) and not re.fullmatch(r"[A-Za-z0-9_-]{8,40}", did):
+                        raise DeckInputError("잘못된 디자인 ID")
+                    res = dict(canva_export_pptx_local(did), status="ok")
+                else:
+                    self.send_json({"status": "error", "message": "Not found"}, status=404)
+                    return
+                res.update(node=NODE_NAME, role=NODE_ROLE)
+                self.send_json(res)
+            except DeckInputError as e:
+                self.send_json({"status": "error", "message": str(e)}, status=400)
+            except Exception as e:
+                self.send_json({"status": "error", "message": str(e)[:300]}, status=500)
+            return
+
         if path == "/api/ppt/upload":
             length = int(self.headers.get("Content-Length", 0))
             if length <= 0 or length > MAX_UPLOAD_BYTES:
@@ -2114,126 +2807,15 @@ class PptHandler(BaseHTTPRequestHandler):
                 return
             body_bytes = self.rfile.read(length)
             ct = self.headers.get("Content-Type", "")
-            deck_path = None
             try:
                 form, files = parse_multipart_data(ct, body_bytes)
                 if not files:
                     self.send_json({"status": "error", "message": "업로드된 파일이 없습니다."}, status=400)
                     return
-
-                deck_id = "deck_" + datetime.now().strftime("%Y%m%d_%H%M%S") + "_" + secrets.token_hex(3)
-                deck_path = os.path.join(DECKS_DIR, deck_id)
-                os.makedirs(deck_path, exist_ok=True)
-
-                raw_title = (form.get("title") or "").strip()
-                actor = (form.get("actor") or "발표자").strip()[:24]
-                main_file = files[0]
-                fname = os.path.basename(main_file.get("filename", "slides"))
-                fext = os.path.splitext(fname)[1].lower()
-                deck_title = raw_title if raw_title else os.path.splitext(fname)[0]
-                ver = int(time.time())
-                slides = []
-                media_items = []
-                aspect_ratio = 16.0 / 9.0
-
-                if fext in (".pptx", ".ppt"):
-                    src_path = os.path.join(deck_path, "source" + fext)
-                    with open(src_path, "wb") as f:
-                        f.write(main_file["data"])
-                    pdf_path = convert_pptx_to_pdf(src_path, deck_path)
-                    slides = convert_pdf_to_pngs(pdf_path, deck_path, deck_id, ver=ver)
-                    if fext == ".pptx":
-                        media_items, aspect_ratio = extract_pptx_media(src_path, deck_path, deck_id)
-                elif fext == ".pdf":
-                    pdf_path = os.path.join(deck_path, "source.pdf")
-                    with open(pdf_path, "wb") as f:
-                        f.write(main_file["data"])
-                    slides = convert_pdf_to_pngs(pdf_path, deck_path, deck_id, ver=ver)
-                elif fext == ".zip":
-                    zip_path = os.path.join(deck_path, "source.zip")
-                    with open(zip_path, "wb") as f:
-                        f.write(main_file["data"])
-                    with zipfile.ZipFile(zip_path, "r") as zf:
-                        img_names = [
-                            n for n in zf.namelist()
-                            if not n.startswith("__MACOSX")
-                            and not n.endswith("/")
-                            and os.path.splitext(n)[1].lower() in (".png", ".jpg", ".jpeg", ".webp")
-                        ]
-                        img_names.sort(key=num_sort_key)
-                        for idx, iname in enumerate(img_names, start=1):
-                            out_ext = os.path.splitext(iname)[1].lower()
-                            out_fname = f"slide-{idx:03d}{out_ext}"
-                            with open(os.path.join(deck_path, out_fname), "wb") as out_f:
-                                out_f.write(zf.read(iname))
-                            slides.append(f"/uploads/decks/{deck_id}/{out_fname}")
-                elif fext in (".png", ".jpg", ".jpeg", ".webp"):
-                    for idx, sf in enumerate(files, start=1):
-                        sext = os.path.splitext(sf.get("filename", ".png"))[1].lower()
-                        if sext not in (".png", ".jpg", ".jpeg", ".webp"):
-                            continue
-                        out_fname = f"slide-{idx:03d}{sext}"
-                        with open(os.path.join(deck_path, out_fname), "wb") as out_f:
-                            out_f.write(sf["data"])
-                        slides.append(f"/uploads/decks/{deck_id}/{out_fname}")
-                else:
-                    shutil.rmtree(deck_path, ignore_errors=True)
-                    self.send_json({"status": "error", "message": "지원 형식: PPTX, PPT, PDF, ZIP, PNG/JPG/WEBP"}, status=400)
-                    return
-
-                if not slides:
-                    shutil.rmtree(deck_path, ignore_errors=True)
-                    self.send_json({"status": "error", "message": "슬라이드 이미지를 생성하지 못했습니다."}, status=400)
-                    return
-
-                manifest = {
-                    "id": deck_id,
-                    "name": deck_title,
-                    "type": "custom",
-                    "slides_count": len(slides),
-                    "media_count": len(media_items),
-                    "aspect_ratio": aspect_ratio,
-                    "version": ver,
-                    "created_at": datetime.now().strftime("%Y-%m-%d %H:%M"),
-                    "uploaded_by": actor,
-                    "slides": slides,
-                    "media": media_items,
-                }
-                with open(os.path.join(deck_path, "manifest.json"), "w", encoding="utf-8") as mf:
-                    json.dump(manifest, mf, ensure_ascii=False, indent=2)
-
-                with ppt_lock:
-                    ppt_state["active_deck_id"] = deck_id
-                    ppt_state["active_deck_name"] = deck_title
-                    ppt_state["active_deck_type"] = "custom"
-                    ppt_state["deck_version"] = ver
-                    ppt_state["aspect_ratio"] = aspect_ratio
-                    ppt_state["slides"] = slides
-                    ppt_state["media"] = media_items
-                    ppt_state["media_state"] = default_media_state(1)
-                    ppt_state["total_slides"] = len(slides)
-                    ppt_state["current_slide"] = 1
-                    ppt_state["cdn_published"] = False
-                    ppt_state["cdn_status"] = "pushing" if git_cdn_enabled() else "idle"
-                    ppt_state["cdn_error"] = ""
-                    ppt_state["last_updated"] = time.time()
-                    ppt_state["updated_by"] = actor
-                    save_state_locked()
-
-                if git_cdn_enabled():
-                    publish_deck_to_git_async(deck_id)
-
-                self.send_json({
-                    "status": "ok",
-                    "deck_id": deck_id,
-                    "name": deck_title,
-                    "total_slides": len(slides),
-                    "media_count": len(media_items),
-                    "cdn_status": "pushing" if git_cdn_enabled() else "idle",
-                })
+                self.send_json(build_deck(files, form.get("title") or "", form.get("actor") or "발표자"))
+            except DeckInputError as e:
+                self.send_json({"status": "error", "message": str(e)}, status=400)
             except Exception as e:
-                if deck_path and os.path.isdir(deck_path):
-                    shutil.rmtree(deck_path, ignore_errors=True)
                 self.send_json({"status": "error", "message": str(e)}, status=500)
             return
 
@@ -2247,6 +2829,9 @@ class LivePptHTTPServer(ThreadingHTTPServer):
 
 if __name__ == "__main__":
     threading.Thread(target=_barrier_watchdog_loop, daemon=True, name="barrier-watchdog").start()
+    if replica_enabled():
+        threading.Thread(target=_replica_state_loop, daemon=True, name="replica-state").start()
+        threading.Thread(target=_replica_reconcile_loop, daemon=True, name="replica-reconcile").start()
     server = LivePptHTTPServer((HOST, PORT), PptHandler)
-    print(f"[figteam-ppt] listening on http://{HOST}:{PORT} (pptx={bool(find_soffice())}, pdf={bool(find_pdftoppm())}, sse=True, barrier=True)")
+    print(f"[figteam-ppt] listening on http://{HOST}:{PORT} (pptx={bool(find_soffice())}, pdf={bool(find_pdftoppm())}, sse=True, barrier=True, node={NODE_NAME}, replica={replica_enabled()}, canva={canva_mode()})")
     server.serve_forever()
