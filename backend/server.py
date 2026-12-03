@@ -12641,7 +12641,18 @@ function dashRender() {
     const usedCpu = cpuPct != null && i.nproc ? (cpuPct * i.nproc / 100).toFixed(2) : '-';
 
     // 재할당된 자식 VM 자원 합산 계산
-    const childVms = i.child_vms || [];
+    // 호스트 virsh 목록(nova flavor vCPU·메모리)을 기준으로, 감시 대상에 없는 VM(예: wiki-01)도 합산
+    const hostVms = i.vms || [];
+    const flav = {};
+    hostVms.forEach(v => { flav[v.name] = v; });
+    const known = new Set((i.child_vms || []).map(v => v.id));
+    const childVms = (i.child_vms || []).map(v => {
+      const f = flav[v.id];
+      return f && f.mem_mb ? Object.assign({}, v, { nproc: f.vcpus || v.nproc, mem_total: f.mem_mb * 1048576 }) : v;
+    }).concat(hostVms.filter(v => !known.has(v.name)).map(v => ({
+      id: v.name, name: v.name, alive: v.state === 'running', nproc: v.vcpus || 0,
+      mem_total: (v.mem_mb || 0) * 1048576, host: '미등록 VM · ' + v.state
+    })));
     const vmAllocCpu = childVms.reduce((s, v) => s + (v.nproc || 0), 0);
     const vmAllocMem = childVms.reduce((s, v) => s + (v.mem_total || 0), 0);
 

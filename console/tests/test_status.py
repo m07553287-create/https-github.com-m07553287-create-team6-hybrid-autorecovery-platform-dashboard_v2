@@ -79,6 +79,8 @@ def test_build_script_vms():
 def test_parse_vm_lines():
     d = parse("vm k8s-cp1 running\nvm db-01 shutoff\nvm bad\n")
     assert d["vms"] == [{"name": "k8s-cp1", "state": "running"}, {"name": "db-01", "state": "shutoff"}]
+    d = parse("vm wiki-01 running 1 1024\n")
+    assert d["vms"] == [{"name": "wiki-01", "state": "running", "vcpus": 1, "mem_mb": 1024}]
 
 
 def test_collector_places_vm_under_actual_host():

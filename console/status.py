@@ -27,8 +27,11 @@ fi
 
 _VMS = r"""
 for d in $(LANG=C virsh list --all --name 2>/dev/null); do
-  n=$(LANG=C virsh dumpxml "$d" 2>/dev/null | sed -n 's/.*<nova:name>\(.*\)<\/nova:name>.*/\1/p' | head -1)
-  echo "vm ${n:-$d} $(LANG=C virsh domstate "$d" 2>/dev/null | head -1 | tr -d ' ')"
+  x=$(LANG=C virsh dumpxml "$d" 2>/dev/null)
+  n=$(echo "$x" | sed -n 's/.*<nova:name>\(.*\)<\/nova:name>.*/\1/p' | head -1)
+  c=$(echo "$x" | sed -n 's/.*<nova:vcpus>\([0-9]*\)<\/nova:vcpus>.*/\1/p' | head -1)
+  m=$(echo "$x" | sed -n 's/.*<nova:memory>\([0-9]*\)<\/nova:memory>.*/\1/p' | head -1)
+  echo "vm ${n:-$d} $(LANG=C virsh domstate "$d" 2>/dev/null | head -1 | tr -d ' ') ${c:-0} ${m:-0}"
 done
 """
 
@@ -82,7 +85,10 @@ def parse(text):
             mono = _num(f[3]) if len(f) > 3 else None
             d["units"].append({"unit": f[1], "state": f[2], "mono_us": mono})
         elif k == "vm" and len(f) > 2:
-            d["vms"].append({"name": f[1], "state": f[2]})
+            v = {"name": f[1], "state": f[2]}
+            if len(f) > 4:
+                v["vcpus"], v["mem_mb"] = _num(f[3]), _num(f[4])
+            d["vms"].append(v)
         elif k == "pod" and len(f) > 3:
             d["pods"].append({"ns": f[1], "name": f[2], "phase": f[3], "start": f[4] if len(f) > 4 else None})
     up = d["uptime_s"]
