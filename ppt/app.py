@@ -8,6 +8,7 @@ FIGTEAM 실시간 라이브 PPT 회의실 서버 (ZEP 전체화면 공유 · 진
 - HTTP Range(206 Partial Content) 동영상 스트리밍 + 진행자 재생/일시정지/탐색 동기화 지원
 """
 
+import hashlib
 import os
 import re
 import json
@@ -906,6 +907,28 @@ def resolved_scripts_locked(deck_id: str) -> dict:
     for k, v in (scripts.get(did) or {}).items():
         merged[str(k)] = normalize_script_item(v)
     return merged
+
+
+_html_ver_cache = {"t": 0.0, "stat": None, "v": ""}
+
+
+def html_version() -> str:
+    """ppt.html 내용 해시(앞 12자). 화면은 이 값이 바뀌면 스스로 새로고침한다.
+    내용 기준이라 1차·2차 서버가 같은 파일이면 같은 값 → 서버 전환 때 불필요한 새로고침이 없다.
+    1초마다 stat 만 보고, 수정시각·크기가 바뀐 때만 다시 해시한다."""
+    now_t = time.time()
+    if now_t - _html_ver_cache["t"] > 1.0:
+        _html_ver_cache["t"] = now_t
+        try:
+            st = os.stat(HTML_PATH)
+            key = (st.st_mtime, st.st_size)
+            if key != _html_ver_cache["stat"]:
+                with open(HTML_PATH, "rb") as f:
+                    _html_ver_cache["v"] = hashlib.sha256(f.read()).hexdigest()[:12]
+                _html_ver_cache["stat"] = key
+        except OSError:
+            pass
+    return _html_ver_cache["v"]
 
 
 def default_talk():
@@ -2166,6 +2189,7 @@ class PptHandler(BaseHTTPRequestHandler):
                         "yt_volume": int(ppt_state.get("yt_volume", 100)),
                         "yt_rate": float(ppt_state.get("yt_rate", 1.0)),
                         "talk": ppt_state.get("talk") or {},
+                        "html_ver": html_version(),
                         **web_sync_fields_locked(),
                     }
                 self.wfile.write(f"event: sync\ndata: {json.dumps(init_payload, ensure_ascii=False)}\n\n".encode("utf-8"))
@@ -2196,6 +2220,7 @@ class PptHandler(BaseHTTPRequestHandler):
                                 "yt_volume": int(ppt_state.get("yt_volume", 100)),
                                 "yt_rate": float(ppt_state.get("yt_rate", 1.0)),
                                 "talk": ppt_state.get("talk") or {},
+                                "html_ver": html_version(),
                                 **web_sync_fields_locked(),
                             }
                         else:
@@ -2251,6 +2276,7 @@ class PptHandler(BaseHTTPRequestHandler):
                 mcur = -1.0
             mbuf = (qs.get("mbuf", ["0"])[0] == "1")
             mlive = (qs.get("live", ["0"])[0] == "1")
+            mmode = "practice" if (qs.get("mode", ["join"])[0] == "practice") else "join"
             mplay = (qs.get("mplay", ["0"])[0] == "1")
             # 화면 진단(창 보임·임베드 여부·YouTube 상태·오류 코드) — 진행자 화면에 송출 상태로 표시
             mdiag = re.sub(r"[^A-Za-z0-9=;:._-]", "", (qs.get("diag", [""])[0] or ""))[:60]
@@ -2294,6 +2320,7 @@ class PptHandler(BaseHTTPRequestHandler):
                     "mplay": mplay,
                     "mslide": mslide,
                     "live": mlive,
+                    "mode": mmode,
                     "diag": mdiag,
                     "m_reported_at": now_t,
                     "last_seen": now_t,
@@ -2360,6 +2387,7 @@ class PptHandler(BaseHTTPRequestHandler):
                             "synced": _is_ready(p),
                             "audio_ok": bool(p.get("audio_ok")),
                             "live": bool(p.get("live")) or p.get("role") == "zep",
+                            "mode": p.get("mode", "join") if p.get("role") != "zep" else "join",
                             "diag": p.get("diag", ""),
                         }
                         for p in plist
@@ -2368,6 +2396,7 @@ class PptHandler(BaseHTTPRequestHandler):
 
                 snap = dict(ppt_state)
                 snap["server_now"] = now_t
+                snap["html_ver"] = html_version()
                 snap["cdn_enabled"] = git_cdn_enabled()
                 snap["readiness_summary"] = readiness_summary
                 snap["sync_floor"] = compute_sync_floor_locked(now_t)
@@ -2599,6 +2628,7 @@ class PptHandler(BaseHTTPRequestHandler):
                             "yt_volume": int(ppt_state.get("yt_volume", 100)),
                             "yt_rate": float(ppt_state.get("yt_rate", 1.0)),
                             "talk": ppt_state.get("talk") or {},
+                            "html_ver": html_version(),
                         })
                         return
                     elif act == "media_sync":
