@@ -1612,6 +1612,18 @@
   .srv-card h4 .tag.serve { border-color:#10b981; color:#6ee7b7; } .srv-card h4 .tag.standby { border-color:#38bdf8; color:#7dd3fc; }
   .srv-row { display:flex; justify-content:space-between; gap:8px; font-size:12px; padding:3px 0; border-bottom:1px dashed #1e293b; font-variant-numeric:tabular-nums; }
   .srv-row span:first-child { color:#94a3b8; } .srv-row b.ok { color:#34d399; } .srv-row b.warn { color:#fbbf24; } .srv-row b.bad { color:#f87171; }
+  .srv-sub { font-size:10.5px; font-weight:800; color:#64748b; letter-spacing:.04em; margin:8px 0 2px; }
+  .srv-row b small, .srv-row span small { font-weight:600; color:#64748b; font-size:10.5px; }
+  .srv-path { margin:0 0 10px; }
+  .srv-path:empty { display:none; }
+  .srv-path-title { font-size:12px; color:#cbd5e1; margin-bottom:5px; }
+  .srv-path-bar { display:flex; height:16px; border-radius:8px; overflow:hidden; background:#0b1220; border:1px solid #1e293b; }
+  .srv-path-bar i, .srv-path-legend i { display:inline-block; }
+  .srv-path-bar i { height:100%; }
+  .srv-path i.edge { background:#f59e0b; } .srv-path i.tunnel { background:#a855f7; } .srv-path i.wg { background:#38bdf8; } .srv-path i.loop { background:#10b981; }
+  .srv-path-legend { display:flex; flex-wrap:wrap; gap:4px 14px; margin-top:5px; font-size:11.5px; color:#cbd5e1; }
+  .srv-path-legend i { width:9px; height:9px; border-radius:2px; margin-right:5px; vertical-align:middle; }
+  .srv-path-legend small { color:#64748b; }
   .srv-spark { display:flex; align-items:flex-end; gap:2px; height:38px; margin:6px 0 4px; background:#0b1220; border-radius:6px; padding:3px; }
   .srv-spark i { flex:1; min-width:2px; background:#10b981; border-radius:2px 2px 0 0; }
   .srv-spark i.warn { background:#f59e0b; } .srv-spark i.bad { background:#ef4444; } .srv-spark i.fail { background:#7f1d1d; height:100% !important; }
@@ -1871,14 +1883,15 @@
       <button type="button" class="nav-btn" onclick="closeServerModal()" style="padding:4px 8px;">✕</button>
     </div>
     <div id="srv-verdict" class="srv-verdict ok">수집 중…</div>
+    <div id="srv-path" class="srv-path"></div>
     <div class="srv-grid" id="srv-grid"></div>
     <div class="srv-foot">
       <span id="srv-foot-info">-</span>
       <span><button type="button" class="nav-btn" onclick="srvHist={};srvSamples=0;renderServerModal(null)" style="font-size:11px; padding:3px 8px;">기록 지우기</button></span>
     </div>
     <div style="font-size:11px; color:#64748b; margin-top:6px; line-height:1.5;">
-      판정 기준 — 응답: 내 브라우저→서빙 서버 평균 300ms 미만, 서빙→대기(WireGuard) 150ms 미만이면 🟢 · 1초 넘거나 실패하면 🔴.
-      CPU 부하(1분 평균 ÷ 코어) 80% 미만 · 메모리 사용 85% 미만 · 디스크 사용 90% 미만이면 🟢. 최근 5분(60회) 기록을 보관합니다.
+      서버 판정 — ① 서버 자체 평균 50ms 미만 · ② 서버 간 내부망 150ms 미만 · CPU 부하(1분 ÷ 코어) 80% · 메모리 85% · 디스크 90% 미만이면 🟢, 실패 2회 이상이면 🔴.
+      웹 접속(③, 내 브라우저 기준)은 Cloudflare 구간이 섞여 있어 서버 판정과 따로 표시합니다 (평균 300ms 미만 🟢). 엣지 왕복은 Cloudflare 가 직접 답하는 /cdn-cgi/trace 로 재고, 터널 구간은 ③에서 나머지를 뺀 계산값입니다. 최근 5분(60회) 기록을 보관합니다.
     </div>
   </div>
 </div>
@@ -5498,61 +5511,77 @@ function srvPush(key, sample) {
   const h = srvHist[key] || (srvHist[key] = []);
   h.push(sample); if (h.length > SRV_KEEP) h.shift();
 }
+// 한 번 수집 = ① 서버 자체(서버가 자기 HTTP 왕복) ② 서버 간 내부망(1차↔2차 WireGuard) ③ 실제 웹(내 브라우저→Cloudflare→s1→서빙)
+// + Cloudflare 엣지 왕복(/cdn-cgi/trace, 원본 서버 안 거침) → 웹 경로를 구간별로 분해
+async function srvTimed(url, timeoutMs) {
+  const ctl = new AbortController(); const to = setTimeout(() => ctl.abort(), timeoutMs || 4000);
+  const t0 = performance.now();
+  try {
+    const r = await fetch(url, { cache: 'no-store', signal: ctl.signal });
+    const text = await r.text();
+    return { ok: r.ok, ms: Math.round(performance.now() - t0), text, upstream: r.headers.get('X-Figteam-Upstream') || '', status: r.status };
+  } catch (e) {
+    return { ok: false, ms: Math.round(performance.now() - t0), err: e.name === 'AbortError' ? '4초 응답 없음' : '연결 실패' };
+  } finally { clearTimeout(to); }
+}
 async function collectServerStatus() {
   srvNextAt = Date.now() + SRV_EVERY;
-  const t0 = performance.now();
-  let d = null, err = '';
-  try {
-    const ctl = new AbortController(); const to = setTimeout(() => ctl.abort(), 4000);
-    const r = await fetch('/api/ppt/servers', { cache: 'no-store', signal: ctl.signal });
-    clearTimeout(to);
-    if (r.ok) d = await r.json(); else err = 'HTTP ' + r.status;
-  } catch (e) { err = e.name === 'AbortError' ? '4초 응답 없음' : '연결 실패'; }
-  const ms = Math.round(performance.now() - t0);
+  // 엣지 → 웹 → 상태 순서로 하나씩 (서로 간섭 없게)
+  const edge = await srvTimed('/cdn-cgi/trace?_=' + Date.now(), 3000);
+  let edgeMs = null, colo = '';
+  if (edge.ok && /colo=/.test(edge.text || '')) { edgeMs = edge.ms; colo = ((edge.text.match(/colo=([A-Z]+)/) || [])[1]) || ''; }
+  const web = await srvTimed('/api/ppt/ping?_=' + Date.now(), 4000);
+  let webNode = '';
+  try { webNode = JSON.parse(web.text || '{}').node || ''; } catch (e) {}
+  const st = await srvTimed('/api/ppt/servers?_=' + Date.now(), 5000);
+  let d = null;
+  try { if (st.ok) d = JSON.parse(st.text); } catch (e) {}
+  const err = !st.ok ? (st.err || ('HTTP ' + st.status)) : '';
   srvSamples++;
   const at = Date.now();
   if (d && d.serving) {
-    srvPush('serving:' + d.serving.node, { at, ok: true, ms, m: d.serving });
-    if (d.peer) srvPush('peer:' + (d.peer.node || (d.replica && d.replica.peer_node) || '대기'), { at, ok: !!d.peer.ok, ms: d.peer.rtt_ms, m: d.peer, err: d.peer.error });
+    const wg = d.peer ? d.peer.wg_ms : null;
+    srvPush('serving:' + d.serving.node, { at, ok: web.ok, loop: d.serving.loop_ms, wg, web: web.ok && webNode === d.serving.node ? web.ms : null, edge: edgeMs, m: d.serving, err: web.err });
+    if (d.peer) srvPush('peer:' + (d.peer.node || (d.replica && d.replica.peer_node) || '대기'), { at, ok: !!d.peer.ok, loop: d.peer.loop_ms, wg, m: d.peer, err: d.peer.error });
   } else {
-    srvPush('serving:?', { at, ok: false, ms, err });
+    srvPush('serving:?', { at, ok: false, err });
   }
-  srvLast = { at, d, err, ms };
+  srvLast = { at, d, err, edgeMs, colo, web: web.ok ? web.ms : null, upstream: web.upstream };
   renderServerModal(d);
 }
 function srvLevel(v, warn, bad) { return v == null ? '' : (v >= bad ? 'bad' : (v >= warn ? 'warn' : 'ok')); }
-function srvStats(h) {
-  const okS = h.filter(x => x.ok), n = h.length;
-  const msArr = okS.map(x => Number(x.ms) || 0);
-  const avg = msArr.length ? msArr.reduce((a, b) => a + b, 0) / msArr.length : null;
-  const max = msArr.length ? Math.max(...msArr) : null;
-  const sorted = msArr.slice().sort((a, b) => a - b);
-  const p95 = sorted.length ? sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.95))] : null;
-  return { n, okN: okS.length, avg, max, p95, last: h[h.length - 1] };
+// 기준 (ms): ① 서버 자체 50/300 · ② 내부망 150/1000 · ③ 웹 300/1000 (웹은 서버 판정과 따로)
+const SRV_LIM = { loop: [50, 300], wg: [150, 1000], web: [300, 1000], edge: [150, 600] };
+function srvField(h, f) {
+  const arr = h.map(x => x[f]).filter(v => v != null).map(Number);
+  if (!arr.length) return null;
+  const sorted = arr.slice().sort((a, b) => a - b);
+  return { last: arr[arr.length - 1], avg: arr.reduce((a, b) => a + b, 0) / arr.length, p95: sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.95))], max: sorted[sorted.length - 1], n: arr.length };
 }
-function srvJudge(st, isPeer) {
-  const lim = isPeer ? [150, 1000] : [300, 1000];
-  const m = (st.last && st.last.m) || {};
+function srvStats(h) { const okN = h.filter(x => x.ok).length; return { n: h.length, okN, last: h[h.length - 1] }; }
+// 서버 판정: ① 자체 · ② 내부망 · 성공률 · 자원 (③ 웹 접속은 Cloudflare 구간이 섞여 있어 따로 판정)
+function srvJudge(h) {
+  const st = srvStats(h), m = (st.last && st.last.m) || {};
+  const loop = srvField(h, 'loop'), wg = srvField(h, 'wg');
   const loadPct = (m.load && m.cpus) ? m.load[0] / m.cpus * 100 : null;
   const memPct = (m.mem_total_mb && m.mem_avail_mb != null) ? (1 - m.mem_avail_mb / m.mem_total_mb) * 100 : null;
   const lv = [
     !st.last || !st.last.ok ? 'bad' : '',
     st.n - st.okN >= 2 ? 'bad' : (st.n - st.okN === 1 ? 'warn' : ''),
-    srvLevel(st.avg, lim[0], lim[1]),
-    srvLevel(loadPct, 80, 150),
-    srvLevel(memPct, 85, 95),
-    srvLevel(m.disk_used_pct, 90, 95),
+    loop ? srvLevel(loop.avg, SRV_LIM.loop[0], SRV_LIM.loop[1]) : '',
+    wg ? srvLevel(wg.avg, SRV_LIM.wg[0], SRV_LIM.wg[1]) : '',
+    srvLevel(loadPct, 80, 150), srvLevel(memPct, 85, 95), srvLevel(m.disk_used_pct, 90, 95),
   ];
-  const level = lv.includes('bad') ? 'bad' : (lv.includes('warn') ? 'warn' : 'ok');
-  return { level, loadPct, memPct, m };
+  return { level: lv.includes('bad') ? 'bad' : (lv.includes('warn') ? 'warn' : 'ok'), loadPct, memPct, m, st, loop, wg };
 }
-function srvSpark(h, isPeer) {
-  const lim = isPeer ? [150, 1000] : [300, 1000];
-  const maxMs = Math.max(lim[0], ...h.filter(x => x.ok).map(x => Number(x.ms) || 0));
-  return '<div class="srv-spark" title="응답 시간 추이 (왼쪽=오래됨, 막대 1개=5초)">' + h.map(x => {
-    if (!x.ok) return '<i class="fail" title="실패: ' + cfgEscPpt(x.err || '') + '"></i>';
-    const v = Number(x.ms) || 0;
-    return '<i class="' + srvLevel(v, lim[0], lim[1]) + '" style="height:' + Math.max(6, v / maxMs * 100) + '%" title="' + v + 'ms"></i>';
+function srvSpark(h, f) {
+  const lim = SRV_LIM[f];
+  const vals = h.map(x => x[f]);
+  const maxMs = Math.max(lim[0], ...vals.filter(v => v != null).map(Number));
+  return '<div class="srv-spark" title="' + ({ web: '③ 실제 웹', wg: '② 내부망', loop: '① 서버 자체' }[f]) + ' 추이 (왼쪽=오래됨, 막대 1개=5초)">' + h.map((x, i) => {
+    if (!x.ok || vals[i] == null) return '<i class="fail" title="' + cfgEscPpt(x.err || '측정 없음') + '"></i>';
+    const v = Number(vals[i]);
+    return '<i class="' + srvLevel(v, lim[0], lim[1]) + '" style="height:' + Math.max(6, v / maxMs * 100) + '%" title="' + Math.round(v) + 'ms"></i>';
   }).join('') + '</div>';
 }
 function srvFmtUp(sec) {
@@ -5560,61 +5589,108 @@ function srvFmtUp(sec) {
   const d = Math.floor(sec / 86400), h = Math.floor(sec % 86400 / 3600), m = Math.floor(sec % 3600 / 60);
   return (d ? d + '일 ' : '') + (h ? h + '시간 ' : '') + m + '분';
 }
+function srvMsRow(label, f, stat, note) {
+  if (!stat) return '<div class="srv-row"><span>' + label + '</span><b>-' + (note ? ' <small>' + note + '</small>' : '') + '</b></div>';
+  const lim = SRV_LIM[f];
+  return '<div class="srv-row"><span>' + label + '</span><b class="' + srvLevel(stat.avg, lim[0], lim[1]) + '">' + Math.round(stat.last) + 'ms <small>평균 ' + Math.round(stat.avg) + ' · p95 ' + Math.round(stat.p95) + (note ? ' · ' + note : '') + '</small></b></div>';
+}
 function renderServerModal(d) {
-  const grid = document.getElementById('srv-grid'), vEl = document.getElementById('srv-verdict');
+  const grid = document.getElementById('srv-grid'), vEl = document.getElementById('srv-verdict'), pathEl = document.getElementById('srv-path');
   if (!grid || !vEl) return;
   const roleKo = (r) => r === 'primary' ? '1차' : (r === 'secondary' ? '2차' : '');
   const keys = Object.keys(srvHist);
-  const servingKey = keys.filter(k => k.startsWith('serving:')).sort((a, b) => (srvHist[b].slice(-1)[0] || {}).at - (srvHist[a].slice(-1)[0] || {}).at)[0];
-  const peerKey = keys.filter(k => k.startsWith('peer:')).sort((a, b) => (srvHist[b].slice(-1)[0] || {}).at - (srvHist[a].slice(-1)[0] || {}).at)[0];
-  const cards = [], judged = {};
+  const latest = (pre) => keys.filter(k => k.startsWith(pre)).sort((a, b) => (srvHist[b].slice(-1)[0] || {}).at - (srvHist[a].slice(-1)[0] || {}).at)[0];
+  const servingKey = latest('serving:'), peerKey = latest('peer:');
+  const cards = [], J = {};
+  const sH = servingKey ? srvHist[servingKey] : [];
+  const webStat = srvField(sH, 'web'), edgeStat = srvField(sH, 'edge');
   [[servingKey, false], [peerKey, true]].forEach(([k, isPeer]) => {
     if (!k) return;
-    const h = srvHist[k], st = srvStats(h), j = srvJudge(st, isPeer), m = j.m;
-    judged[isPeer ? 'peer' : 'serving'] = { j, st, m };
+    const h = srvHist[k], j = srvJudge(h), m = j.m, st = j.st;
+    J[isPeer ? 'peer' : 'serving'] = j;
     const name = k.split(':').slice(1).join(':');
     const icon = { ok: '🟢', warn: '🟡', bad: '🔴' }[j.level];
-    const ms = st.last && st.last.ok ? Math.round(st.last.ms) + 'ms' : '실패';
     const sync = isPeer && d && d.serving && m && m.html_ver
       ? [(m.html_ver === d.serving.html_ver ? '<b class="ok">화면 같음</b>' : '<b class="warn">화면 버전 다름</b>'),
          (m.deck_id === d.serving.deck_id && m.deck_version === d.serving.deck_version ? '<b class="ok">덱 같음</b>' : '<b class="warn">덱 다름</b>'),
          ('상태 차 ' + Math.abs((m.state_ts || 0) - (d.serving.state_ts || 0)).toFixed(1) + '초')].join(' · ')
       : '';
+    // ③ 대기 서버는 웹 경로가 따로 없음 → 전환되면 같은 경로에서 1차 구간(②)만 빠지므로 계산값
+    let web3;
+    if (!isPeer) web3 = srvMsRow('③ 실제 웹 <small>(내 브라우저→Cloudflare→s1→이 서버)</small>', 'web', webStat, '실측');
+    else {
+      const sl = J.serving && J.serving.loop;
+      const est = webStat && j.wg && sl && j.loop ? { last: Math.max(1, webStat.last - j.wg.last - sl.last + j.loop.last), avg: Math.max(1, webStat.avg - j.wg.avg - sl.avg + j.loop.avg), p95: Math.max(1, webStat.p95 - j.wg.p95 - sl.p95 + j.loop.p95) } : null;
+      web3 = srvMsRow('③ 웹 — 이 서버로 전환되면 <small>(③ − ② 계산)</small>', 'web', est, '예상');
+    }
     cards.push('<div class="srv-card"><h4>' + icon + ' ' + cfgEscPpt(roleKo(m && m.role) + ' ' + name) +
       ' <span class="tag ' + (isPeer ? 'standby' : 'serve') + '">' + (isPeer ? '대기 (자동 전환용)' : '지금 서빙') + '</span></h4>' +
-      srvSpark(h, isPeer) +
-      '<div class="srv-row"><span>' + (isPeer ? '응답 (서빙 → 대기, WireGuard)' : '응답 (내 브라우저 → 서버)') + '</span><b class="' + srvLevel(st.last && st.last.ok ? st.last.ms : 9999, isPeer ? 150 : 300, 1000) + '">' + ms + '</b></div>' +
-      '<div class="srv-row"><span>평균 · p95 · 최대</span><b>' + (st.avg != null ? Math.round(st.avg) + ' · ' + Math.round(st.p95) + ' · ' + Math.round(st.max) + 'ms' : '-') + '</b></div>' +
+      srvSpark(h, isPeer ? 'wg' : 'web') +
+      '<div class="srv-sub">응답 시간 — 구간별 측정</div>' +
+      srvMsRow('① 서버 자체 <small>(서버가 자기 HTTP 왕복)</small>', 'loop', j.loop, '실측') +
+      srvMsRow('② 서버 간 내부망 <small>(1차↔2차 WireGuard)</small>', 'wg', j.wg, '실측') +
+      web3 +
       '<div class="srv-row"><span>성공률</span><b class="' + (st.okN === st.n ? 'ok' : (st.n - st.okN >= 2 ? 'bad' : 'warn')) + '">' + st.okN + '/' + st.n + ' (' + Math.round(st.okN / Math.max(1, st.n) * 100) + '%)</b></div>' +
+      '<div class="srv-sub">자원</div>' +
       (m && m.load ? '<div class="srv-row"><span>CPU 부하 (1·5·15분, ' + m.cpus + '코어)</span><b class="' + srvLevel(j.loadPct, 80, 150) + '">' + Math.round(j.loadPct) + '% · ' + m.load.join(' / ') + '</b></div>' : '') +
       (j.memPct != null ? '<div class="srv-row"><span>메모리</span><b class="' + srvLevel(j.memPct, 85, 95) + '">' + Math.round(j.memPct) + '% 사용 · 여유 ' + (m.mem_avail_mb / 1024).toFixed(1) + 'GB / ' + (m.mem_total_mb / 1024).toFixed(1) + 'GB</b></div>' : '') +
       (m && m.disk_used_pct != null ? '<div class="srv-row"><span>디스크</span><b class="' + srvLevel(m.disk_used_pct, 90, 95) + '">' + m.disk_used_pct + '% 사용 · 여유 ' + m.disk_free_gb + 'GB</b></div>' : '') +
       (m && m.uptime_sec != null ? '<div class="srv-row"><span>서비스 가동</span><b>' + srvFmtUp(m.uptime_sec) + '</b></div>' : '') +
       (m && m.participants != null ? '<div class="srv-row"><span>접속 (참여자 · 실시간 연결)</span><b>' + m.participants + '명 · ' + m.sse_clients + '개</b></div>' : '') +
       (sync ? '<div class="srv-row"><span>동기화</span><b>' + sync + '</b></div>' : '') +
-      (!st.last.ok && st.last.err ? '<div class="srv-row"><span>오류</span><b class="bad">' + cfgEscPpt(st.last.err) + '</b></div>' : '') +
+      (st.last && !st.last.ok && st.last.err ? '<div class="srv-row"><span>오류</span><b class="bad">' + cfgEscPpt(st.last.err) + '</b></div>' : '') +
       '</div>');
   });
   grid.innerHTML = cards.join('') || '<div class="srv-card">수집 중…</div>';
-  const S = judged.serving, P = judged.peer;
+
+  // 웹 경로 분해 (평균): 엣지 왕복 | 엣지↔s1 터널(계산) | s1↔1차 내부망 | 서버 처리
+  const S = J.serving, P = J.peer;
+  const colo = (srvLast && srvLast.colo) || '';
+  let webLevel = webStat ? srvLevel(webStat.avg, SRV_LIM.web[0], SRV_LIM.web[1]) : '';
+  let cause = '';
+  if (pathEl) {
+    if (webStat && S && S.loop) {
+      const servingIsS1 = S.m && S.m.role === 'secondary';
+      const wgPart = servingIsS1 ? 0 : (S.wg ? S.wg.avg : 0);
+      const loopPart = S.loop.avg;
+      const edgePart = edgeStat ? Math.min(edgeStat.avg, webStat.avg) : 0;
+      const tunnelPart = Math.max(0, webStat.avg - edgePart - wgPart - loopPart);
+      const segs = [
+        edgeStat ? ['edge', '내 브라우저 ⇄ Cloudflare 엣지' + (colo ? ' (' + colo + ')' : ''), edgePart, '실측'] : null,
+        [edgeStat ? 'tunnel' : 'tunnel', edgeStat ? 'Cloudflare 내부망 ⇄ s1 터널·nginx' : 'Cloudflare ⇄ s1 (엣지 측정 불가 — 합산)', tunnelPart, '계산'],
+        servingIsS1 ? null : ['wg', 's1 ⇄ 1차 (WireGuard)', wgPart, '실측'],
+        ['loop', '서버 처리', loopPart, '실측'],
+      ].filter(Boolean);
+      const tot = segs.reduce((a, x) => a + x[2], 0) || 1;
+      const big = segs.slice().sort((a, b) => b[2] - a[2])[0];
+      if (webLevel !== 'ok') cause = big[0] === 'edge' || big[0] === 'tunnel'
+        ? '원인: Cloudflare 구간' + (colo && colo !== 'ICN' ? ' — 한국 접속이 ' + colo + ' 엣지로 감(해외 왕복)' : '') + ', 서버 문제 아님'
+        : '원인: ' + big[1] + ' 구간';
+      pathEl.innerHTML = '<div class="srv-path-title">웹 경로 분해 — ③ 실제 웹 평균 <b>' + Math.round(webStat.avg) + 'ms</b> 가 어디서 걸리는지</div>' +
+        '<div class="srv-path-bar">' + segs.map(x => '<i class="' + x[0] + '" style="width:' + Math.max(2, x[2] / tot * 100) + '%" title="' + x[1] + ' ' + Math.round(x[2]) + 'ms (' + x[3] + ')"></i>').join('') + '</div>' +
+        '<div class="srv-path-legend">' + segs.map(x => '<span><i class="' + x[0] + '"></i>' + x[1] + ' <b>' + Math.round(x[2]) + 'ms</b> <small>' + x[3] + ' · ' + Math.round(x[2] / tot * 100) + '%</small></span>').join('') + '</div>';
+    } else pathEl.innerHTML = '';
+  }
+
   let level, title, sub;
-  if (!S || S.j.level === 'bad') {
-    level = 'bad'; title = '🔴 불안정 — 서빙 서버 응답이 느리거나 실패합니다';
-    sub = (srvLast && srvLast.err) ? '오류: ' + srvLast.err + ' · 1차가 멈추면 2차로 자동 전환됩니다.' : '응답 시간·자원을 확인하세요.';
+  const webTxt = webStat ? ((webLevel === 'ok' ? '🟢' : webLevel === 'warn' ? '🟡' : '🔴') + ' 웹 접속 ' + Math.round(webStat.avg) + 'ms' + (webLevel === 'ok' ? ' 양호' : ' 느림')) : '웹 접속 측정 중';
+  if (!S || S.level === 'bad') {
+    level = 'bad'; title = '🔴 서빙 서버 불안정 · ' + webTxt;
+    sub = (srvLast && srvLast.err) ? '오류: ' + srvLast.err + ' · 1차가 멈추면 2차로 자동 전환됩니다.' : '① 서버 자체·② 내부망·자원을 확인하세요.';
   } else if (!P) {
-    level = S.j.level; title = (level === 'ok' ? '🟢 서비스 가능' : '🟡 서비스 가능 (주의)') + ' — 예비 서버 없음(복제 꺼짐)'; sub = '서빙 서버 한 대로 운영 중입니다.';
-  } else if (P.j.level === 'bad') {
-    level = 'warn'; title = '🟡 서비스 가능 — 예비 서버가 응답하지 않습니다';
+    level = S.level; title = (level === 'ok' ? '🟢 서버 정상' : '🟡 서버 주의') + ' (예비 서버 없음) · ' + webTxt; sub = cause || '서빙 서버 한 대로 운영 중입니다.';
+  } else if (P.level === 'bad') {
+    level = 'warn'; title = '🟡 서빙 정상 · 예비 서버 응답 없음 · ' + webTxt;
     sub = '지금 서비스는 정상이지만, 서빙 서버가 멈추면 이어받을 서버가 없습니다.';
-  } else if (S.j.level === 'ok' && P.j.level === 'ok') {
-    level = 'ok'; title = '🟢 안정적으로 서비스 가능 — 서빙·예비 모두 정상, 동기화 OK';
-    sub = '평균 응답 ' + Math.round(S.st.avg) + 'ms · 예비까지 ' + Math.round(P.st.avg) + 'ms · 최근 ' + S.st.n + '회 수집 기준';
+  } else if (S.level === 'ok' && P.level === 'ok') {
+    level = 'ok'; title = '🟢 서버 정상 — 서빙·예비 모두 정상, 동기화 OK · ' + webTxt;
+    sub = cause || ('① 서버 자체 ' + Math.round(S.loop ? S.loop.avg : 0) + 'ms · ② 내부망 ' + Math.round(S.wg ? S.wg.avg : 0) + 'ms · 최근 ' + S.st.n + '회 수집 기준');
   } else {
-    level = 'warn'; title = '🟡 서비스 가능 (주의) — 일부 지표가 기준을 넘었습니다';
-    sub = '노란색 항목을 확인하세요.';
+    level = 'warn'; title = '🟡 서버 주의 — 노란색 항목 확인 · ' + webTxt;
+    sub = cause || '① 서버 자체·② 내부망·자원 중 기준을 넘은 항목이 있습니다.';
   }
   vEl.className = 'srv-verdict ' + level;
-  vEl.innerHTML = title + '<small>' + cfgEscPpt(sub) + '</small>';
+  vEl.innerHTML = cfgEscPpt(title) + '<small>' + cfgEscPpt(sub) + '</small>';
 }
 
 // 사이트(ppt.html)가 업데이트되면 접속자 화면 강제 새로고침 — 처음 받은 버전과 다르면 1.5초 뒤 reload

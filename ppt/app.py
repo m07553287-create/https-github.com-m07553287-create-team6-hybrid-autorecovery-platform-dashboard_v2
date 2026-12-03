@@ -1728,10 +1728,23 @@ sse_clients = {"n": 0}
 sse_clients_lock = threading.Lock()
 
 
+def self_http_ms():
+    """서버 자체 측정: 자기 HTTP 포트로 /api/ppt/ping 왕복 (네트워크 제외한 서버 응답 시간)."""
+    host = "127.0.0.1" if HOST in ("", "0.0.0.0", "::") else HOST
+    t0 = time.perf_counter()
+    try:
+        with urllib.request.urlopen(f"http://{host}:{PORT}/api/ppt/ping", timeout=2) as r:
+            r.read()
+        return round((time.perf_counter() - t0) * 1000, 1)
+    except Exception:
+        return None
+
+
 def node_metrics() -> dict:
     """이 서버의 자원·상태 (서버 상태 창용, 비밀값 없음)."""
     m = {"node": NODE_NAME, "role": NODE_ROLE, "uptime_sec": int(time.time() - PROC_STARTED_AT),
-         "cpus": os.cpu_count() or 1, "sse_clients": sse_clients["n"], "html_ver": html_version()}
+         "cpus": os.cpu_count() or 1, "sse_clients": sse_clients["n"], "html_ver": html_version(),
+         "loop_ms": self_http_ms()}
     try:
         m["load"] = [round(x, 2) for x in os.getloadavg()]
     except OSError:
@@ -1769,14 +1782,23 @@ def servers_status() -> dict:
     me["self_ms"] = round((time.perf_counter() - t0) * 1000, 1)
     peer = None
     if replica_enabled():
+        # 서버 간 내부망: 상대 /api/ppt/ping 왕복 (WireGuard, 처리 거의 0)
+        wg_ms = None
+        tw = time.perf_counter()
+        try:
+            _peer_request("/api/ppt/ping", timeout=3)
+            wg_ms = round((time.perf_counter() - tw) * 1000, 1)
+        except Exception:
+            pass
         t1 = time.perf_counter()
         try:
             pm = _peer_request("/api/ppt/replica/metrics", timeout=3)
             peer = pm.get("metrics") or {}
             peer["ok"] = True
             peer["rtt_ms"] = round((time.perf_counter() - t1) * 1000, 1)
+            peer["wg_ms"] = wg_ms
         except Exception as e:
-            peer = {"ok": False, "error": str(e)[:120], "rtt_ms": round((time.perf_counter() - t1) * 1000, 1)}
+            peer = {"ok": False, "error": str(e)[:120], "rtt_ms": round((time.perf_counter() - t1) * 1000, 1), "wg_ms": wg_ms}
     return {"status": "ok", "server_now": time.time(), "serving": me, "peer": peer, "replica": replica_public_status()}
 
 
@@ -2203,6 +2225,11 @@ class PptHandler(BaseHTTPRequestHandler):
                 self.send_json({"status": "error", "message": "Not found"}, status=404)
                 return
             self.send_json({"status": "ok", "metrics": node_metrics()})
+            return
+
+        if path == "/api/ppt/ping":
+            # 응답 시간 측정용 최소 응답 (상태 잠금 없음)
+            self.send_json({"ok": 1, "node": NODE_NAME, "role": NODE_ROLE, "t": time.time()})
             return
 
         if path == "/api/ppt/servers":
