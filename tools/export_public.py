@@ -34,6 +34,14 @@ else:
 # CNAME 파일 작성 (GitHub Pages 및 Cloudflare Pages용)
 (pub / 'CNAME').write_text('figteam.ktci5.kr\n', encoding='utf-8')
 
+# 라이브 PPT 페이지(ppt/ppt.html)를 public/ppt/index.html 로 내보내기 (GitHub Pages / Cloudflare Pages 서빙)
+ppt_src = root / 'ppt' / 'ppt.html'
+if ppt_src.is_file():
+    ppt_dir = pub / 'ppt'
+    ppt_dir.mkdir(exist_ok=True)
+    (ppt_dir / 'index.html').write_text(ppt_src.read_text(encoding='utf-8'), encoding='utf-8')
+    print('public/ppt/index.html', ppt_src.stat().st_size, 'bytes')
+
 # robots.txt 작성: AI 에이전트(ChatGPT-User, Claude-User 등)의 접근을 전면 허용
 robots_content = """User-agent: *
 Allow: /

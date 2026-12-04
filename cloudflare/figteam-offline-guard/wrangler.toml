@@ -1,0 +1,24 @@
+name = "figteam-offline-guard"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+
+routes = [
+  { pattern = "figteam.ktci5.kr/*", zone_name = "ktci5.kr" },
+  { pattern = "figteam-api.ktci5.kr/*", zone_name = "ktci5.kr" },
+  { pattern = "argocd.ktci5.kr/*", zone_name = "ktci5.kr" },
+  { pattern = "grafana.ktci5.kr/*", zone_name = "ktci5.kr" },
+  { pattern = "horizon.ktci5.kr/*", zone_name = "ktci5.kr" },
+  { pattern = "kt-edge.ktci5.kr/*", zone_name = "ktci5.kr" },
+  { pattern = "aws-ctl.ktci5.kr/*", zone_name = "ktci5.kr" },
+  { pattern = "minwon.ktci5.kr/*", zone_name = "ktci5.kr" }
+]
+
+[vars]
+# "static" : 10.10.10.8 터널 및 외부 공인 IP 오리진 연결 완전 차단
+#            - figteam.ktci5.kr 정적 페이지 → Cloudflare Pages(Git 동기화) 직결
+#            - 동적 백엔드 경로(/api/, /console/, /mcp/, /md/ 등) 및 타 서브도메인 → 서비스 점검중(503)
+# "live"   : 추후 서버 ON 시 정상 서비스 복구 (원래 오리진 패스스루 + 장애 시 자동 대기페이지 전환)
+ORIGIN_MODE = "static"
+STATIC_PAGES_ORIGIN = "https://figteam-dashboard.pages.dev"
+SERVICE_NAME = "FIGTEAM 하이브리드 멀티클라우드 플랫폼"
+RETRY_SECONDS = "15"
