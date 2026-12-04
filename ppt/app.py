@@ -72,6 +72,7 @@ ppt_lock = threading.Lock()
 state_cond = threading.Condition(ppt_lock)
 state_event_seq = 0
 qa_event_seq = 0
+chat_event_seq = 0
 git_publish_lock = threading.Lock()
 
 
@@ -87,6 +88,25 @@ def notify_qa_change_locked():
     global qa_event_seq
     qa_event_seq += 1
     state_cond.notify_all()
+
+
+def notify_chat_change_locked():
+    """ppt_lock 보유 상태에서 호출 — 실시간 대화만 바뀐 경우 (sync·qa 이벤트와 분리)."""
+    global chat_event_seq
+    chat_event_seq += 1
+    state_cond.notify_all()
+
+
+CHAT_TEXT_MAX = 500
+CHAT_KEEP = 200
+
+
+def chat_payload_locked() -> dict:
+    return {
+        "server_now": time.time(),
+        "rev": int(ppt_state.get("chat_rev") or 0),
+        "msgs": (ppt_state.get("chat") or [])[-CHAT_KEEP:],
+    }
 
 
 QA_PAD_MAX = 2000
@@ -1000,6 +1020,9 @@ def default_state():
         "qa_pads": {},
         "qa_focus": {"id": "", "by": "", "at": 0.0},
         "qa_rev": 0,
+        # 실시간 대화 [{"i", "name", "text", "slide", "at"}] (최근 CHAT_KEEP 개)
+        "chat": [],
+        "chat_rev": 0,
         # 숨김 슬라이드 {덱ID: [슬라이드번호, ...]}
         "hidden_slides": {},
         # 진행자·팀원 → 송출 화면 원격 명령 (start / reset), 송출 화면 → 전원 진행 상태 보고
@@ -1023,7 +1046,7 @@ def load_state():
                 "active_deck_id", "active_deck_name", "active_deck_type",
                 "deck_version", "aspect_ratio",
                 "slides", "media", "current_slide", "total_slides", "presenter",
-                "presenter_lock", "updated_by", "web_embeds", "web_volume", "yt_volume", "yt_rate", "scripts", "scripts_rev", "talk", "qa_pads", "qa_focus", "qa_rev", "hidden_slides", "last_updated",
+                "presenter_lock", "updated_by", "web_embeds", "web_volume", "yt_volume", "yt_rate", "scripts", "scripts_rev", "talk", "qa_pads", "qa_focus", "qa_rev", "chat", "chat_rev", "hidden_slides", "last_updated",
             ):
                 if k in saved:
                     st[k] = saved[k]
@@ -1058,7 +1081,7 @@ def save_state_locked():
                 "active_deck_id", "active_deck_name", "active_deck_type",
                 "deck_version", "aspect_ratio",
                 "slides", "media", "current_slide", "total_slides", "presenter",
-                "presenter_lock", "updated_by", "last_updated", "web_embeds", "web_volume", "yt_volume", "yt_rate", "scripts", "scripts_rev", "talk", "qa_pads", "qa_focus", "qa_rev", "hidden_slides",
+                "presenter_lock", "updated_by", "last_updated", "web_embeds", "web_volume", "yt_volume", "yt_rate", "scripts", "scripts_rev", "talk", "qa_pads", "qa_focus", "qa_rev", "chat", "chat_rev", "hidden_slides",
             )
         }
         tmp = STATE_FILE + ".tmp"
@@ -1437,7 +1460,7 @@ REPLICA_MAX_DECK_BYTES = 1024 * 1024 * 1024
 REPLICA_STATE_KEYS = (
     "active_deck_id", "active_deck_name", "active_deck_type", "deck_version", "aspect_ratio",
     "slides", "media", "current_slide", "total_slides", "presenter",
-    "presenter_lock", "updated_by", "last_updated", "web_embeds", "web_volume", "yt_volume", "yt_rate", "scripts", "scripts_rev", "talk", "qa_pads", "qa_focus", "qa_rev", "hidden_slides",
+    "presenter_lock", "updated_by", "last_updated", "web_embeds", "web_volume", "yt_volume", "yt_rate", "scripts", "scripts_rev", "talk", "qa_pads", "qa_focus", "qa_rev", "chat", "chat_rev", "hidden_slides",
 )
 DECK_ID_RE = re.compile(r"deck_[A-Za-z0-9_-]{6,60}")
 
@@ -1673,6 +1696,7 @@ def replica_apply_state(snap: dict) -> dict:
             _replica_tls.applying = False
         notify_state_change_locked()
         notify_qa_change_locked()
+        notify_chat_change_locked()
     return {"applied": True}
 
 
@@ -2321,18 +2345,25 @@ class PptHandler(BaseHTTPRequestHandler):
                     }
                     last_qa_seq = qa_event_seq
                     init_qa = qa_payload_locked()
+                    last_chat_seq = chat_event_seq
+                    init_chat = chat_payload_locked()
                 self.wfile.write(f"event: sync\ndata: {json.dumps(init_payload, ensure_ascii=False)}\n\n".encode("utf-8"))
                 self.wfile.write(f"event: qa\ndata: {json.dumps(init_qa, ensure_ascii=False)}\n\n".encode("utf-8"))
+                self.wfile.write(f"event: chat\ndata: {json.dumps(init_chat, ensure_ascii=False)}\n\n".encode("utf-8"))
                 self.wfile.flush()
 
                 while True:
                     qa_out = None
+                    chat_out = None
                     with state_cond:
-                        if state_event_seq == last_seq and qa_event_seq == last_qa_seq:
+                        if state_event_seq == last_seq and qa_event_seq == last_qa_seq and chat_event_seq == last_chat_seq:
                             state_cond.wait(timeout=15.0)
                         if qa_event_seq != last_qa_seq:
                             last_qa_seq = qa_event_seq
                             qa_out = qa_payload_locked()
+                        if chat_event_seq != last_chat_seq:
+                            last_chat_seq = chat_event_seq
+                            chat_out = chat_payload_locked()
                         cur_seq = state_event_seq
                         if cur_seq != last_seq:
                             last_seq = cur_seq
@@ -2363,7 +2394,9 @@ class PptHandler(BaseHTTPRequestHandler):
                         self.wfile.write(f"event: sync\ndata: {json.dumps(payload, ensure_ascii=False)}\n\n".encode("utf-8"))
                     if qa_out is not None:
                         self.wfile.write(f"event: qa\ndata: {json.dumps(qa_out, ensure_ascii=False)}\n\n".encode("utf-8"))
-                    if payload is None and qa_out is None:
+                    if chat_out is not None:
+                        self.wfile.write(f"event: chat\ndata: {json.dumps(chat_out, ensure_ascii=False)}\n\n".encode("utf-8"))
+                    if payload is None and qa_out is None and chat_out is None:
                         self.wfile.write(b": ping\n\n")
                     self.wfile.flush()
             except (BrokenPipeError, ConnectionResetError, OSError):
@@ -2554,6 +2587,12 @@ class PptHandler(BaseHTTPRequestHandler):
         if path == "/api/ppt/qa":
             with ppt_lock:
                 out = qa_payload_locked()
+            self.send_json({"status": "ok", **out})
+            return
+
+        if path == "/api/ppt/chat":
+            with ppt_lock:
+                out = chat_payload_locked()
             self.send_json({"status": "ok", **out})
             return
 
@@ -3199,6 +3238,35 @@ class PptHandler(BaseHTTPRequestHandler):
                         save_state_locked()
                         notify_qa_change_locked()
                         self.send_json({"status": "ok", "rev": ppt_state["qa_rev"]})
+                        return
+                    elif act in ("chat_send", "chat_clear"):
+                        # 실시간 대화: 연습·발표 준비·발표 중 모두 허용 (ZEP 송출 화면에는 표시 안 함)
+                        who = str(data.get("name") or actor or "").strip()[:24]
+                        if not who:
+                            self.send_json({"status": "error", "message": "이름을 먼저 고르세요."}, status=400)
+                            return
+                        now_t = time.time()
+                        rev = int(ppt_state.get("chat_rev") or 0) + 1
+                        if act == "chat_send":
+                            text = " ".join(str(data.get("text") or "").split())[:CHAT_TEXT_MAX]
+                            if not text:
+                                self.send_json({"status": "error", "message": "내용이 비어 있습니다."}, status=400)
+                                return
+                            try:
+                                slide_no = max(0, int(data.get("slide") or 0))
+                            except (TypeError, ValueError):
+                                slide_no = 0
+                            msgs = list(ppt_state.get("chat") or [])
+                            msgs.append({"i": rev, "name": who, "text": text, "slide": slide_no, "at": round(now_t, 3)})
+                            ppt_state["chat"] = msgs[-CHAT_KEEP:]
+                        else:
+                            ppt_state["chat"] = [{"i": rev, "name": who, "text": "대화를 비웠습니다.", "slide": 0,
+                                                  "at": round(now_t, 3), "sys": True}]
+                        ppt_state["chat_rev"] = rev
+                        ppt_state["last_updated"] = now_t
+                        save_state_locked()
+                        notify_chat_change_locked()
+                        self.send_json({"status": "ok", "rev": rev})
                         return
                     elif act == "laser":
                         laser = data.get("laser") or {"x": -1, "y": -1, "active": False, "sender": ""}
