@@ -1024,6 +1024,8 @@
     background: rgba(13, 22, 38, .94); border: 1px solid #19b8c4; border-radius: 12px; padding: 14px 18px; color: #e6edf7;
     box-shadow: 0 10px 30px rgba(0,0,0,.55); display: none; font-size: 14px; }
   .ppt-web-panel.show { display: block; }
+  /* 연습 재생이 창 전체로 바뀌어도 조작 패널은 위에 남긴다 */
+  .ppt-web-panel.wp-over { position: fixed; z-index: 1600; bottom: 12px; opacity: .92; }
   .ppt-web-panel .wp-top { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
   .ppt-web-panel .wp-title { font-weight: 800; font-size: 15px; }
   .ppt-web-panel .wp-sub { color: #8fa3bf; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -4076,7 +4078,11 @@ function webCommand(cmd) { webAction({ action: 'web_cmd', cmd, slide: currentSli
 
 // ── 연습 재생 (LIVE OFF 화면 전용) ──
 // 팀 발표(LIVE ON)에서는 기존처럼 서버 명령 → 송출 화면(?view=zep)이 재생한다. 연습 중 버튼은 서버·송출 화면을 건드리지 않는다.
-let webLocal = { on: false, force: false, pending: '', since: 0, status: null, vol: Number(localStorage.getItem('figteam_ppt_web_local_vol') || 40) };
+let webLocal = { on: false, force: false, fs: false, useG: true, pending: '', since: 0, status: null, vol: Number(localStorage.getItem('figteam_ppt_web_local_vol') || 40) };
+// 개인 연습 재생은 팀원(QA_TEAM 명단)만 — 외부 게스트는 슬라이드만 본다
+function webIsTeam() {
+  try { return QA_TEAM.includes(myName) || QA_TEAM.includes(qaName); } catch (e) { return false; }
+}
 function webIsLocal() { return !isGuestCastMode && !isSyncOn; }
 // LIVE ON 인데 송출 화면이 이 장에 연결돼 있지 않을 때 [내 화면에서 재생] → force (내 화면 전용)
 function webLocalAllowed() { return !isGuestCastMode && (webIsLocal() || webLocal.force); }
@@ -4090,16 +4096,25 @@ function webLocalSetVolume(v) {
   const lab = document.getElementById('wp-vol-val'); if (lab) lab.textContent = webLocal.vol + '%';
   webLocalApplyVolume();
 }
-function webLocalCommand(cmd) {
+async function webLocalCommand(cmd) {
   if (!webEmbedFor(currentSlide)) return;
-  if (cmd === 'close') { webLocal.on = false; webLocal.force = false; webLocal.pending = ''; webSyncLayer(); webRenderPanel(); return; }
+  if (cmd === 'close') { webLocal.on = false; webLocal.force = false; webLocal.fs = false; webLocal.pending = ''; webSyncLayer(); webRenderPanel(); return; }
   if (cmd === 'reset') {
     const b = webBridge(); if (b) { try { b.reset(); } catch (e) {} }
-    webLocal.pending = ''; webLocalTick(); return;
+    webLocal.pending = ''; webLocal.fs = false; webPositionLayer(); webLocalTick(); return;
   }
   if (typeof unlockAudioContext === 'function') { try { unlockAudioContext(); } catch (e) {} }
+  if (!webIsTeam()) { showPptToast('연습 재생은 팀원만 할 수 있습니다 — 하단 대화창에서 이름을 먼저 고르세요', true); return; }
   if (cmd === 'mine') webLocal.force = true;
   webLocal.on = true; webLocal.pending = 'start'; webLocal.since = Date.now();
+  // 실제와 동일: 송출 화면처럼 게스트 링크로 연다. 단, 콘솔에 로그인한 팀원은 로그인이 게스트로 바뀌지 않게 본인 세션으로 연다
+  if (!webBridge()) {
+    webLocal.useG = true;
+    try {
+      const me = await fetch('/console/api/me', { credentials: 'same-origin', cache: 'no-store' }).then(r => r.json());
+      if (me && me.unlocked && !me.guest) webLocal.useG = false;
+    } catch (e) {}
+  }
   webSyncLayer(); webDecorateStage(); webLocalTick();
 }
 // 1초마다: 연습 시연 페이지 준비를 기다렸다가 시작, 진행 상태를 패널에 반영
@@ -4118,6 +4133,9 @@ function webLocalTick() {
       try { st = b.status(); } catch (e) {}
     }
   }
+  // 실제와 동일: 재생이 시작되면 송출 화면처럼 창 전체로 (↺ 처음부터·■ 닫기·장 이동 시 해제)
+  const wantFs = !!(st && (st.phase === 'running' || st.phase === 'done'));
+  if (wantFs && !webLocal.fs) { webLocal.fs = true; webPositionLayer(); }
   if (st && st.phase === 'loading' && !st.terms_ready && st.terms_total && Date.now() - webLocal.since > 15000 && !st.msg)
     st = Object.assign({}, st, { msg: '시연 터미널이 연결되지 않습니다 — 터미널 한도 초과일 수 있습니다. 열어 둔 송출 화면(?view=zep)·통합 터미널 창을 닫고 다시 누르세요' });
   if (!st) st = { phase: 'loading', msg: Date.now() - webLocal.since > 15000
@@ -4137,7 +4155,8 @@ function webSyncLayer() {
     if (!localOk) {
       if (layer.querySelector('iframe')) { const b = webBridge(); if (b) { try { b.reset(); } catch (e) {} } }
       layer.innerHTML = ''; layer.classList.remove('show'); layer.classList.remove('web-fs');
-      if (webLocal.on || webLocal.pending) { webLocal.on = false; webLocal.force = false; webLocal.pending = ''; webLocal.status = null; }
+      const wp = document.getElementById('ppt-web-panel'); if (wp) wp.classList.remove('wp-over');
+      if (webLocal.on || webLocal.pending) { webLocal.on = false; webLocal.force = false; webLocal.fs = false; webLocal.pending = ''; webLocal.status = null; }
       return;
     }
   }
@@ -4148,7 +4167,7 @@ function webSyncLayer() {
     if (f) { const b = webBridge(); if (b) { try { b.reset(); } catch (er) {} } }
     layer.innerHTML = ''; layer.classList.remove('show'); layer.classList.remove('web-fs'); webFs = false; return;
   }
-  const gUse = isGuestCastMode ? castGuestG : '';
+  const gUse = (isGuestCastMode || webLocal.useG) ? castGuestG : '';
   if (!f || f.dataset.src !== want || (f.dataset.g || '') !== gUse) {
     layer.innerHTML = '';
     f = document.createElement('iframe');
@@ -4188,7 +4207,9 @@ function webPositionLayer() {
   const stage = document.getElementById('slide-media-stage');
   const st = stage ? stage.getBoundingClientRect() : fr;
   const b = e.box || WEB_FULL_BOX;
-  const full = webFs && !!webEmbedFor(currentSlide);
+  const full = (isGuestCastMode ? webFs : webLocal.fs) && !!webEmbedFor(currentSlide);
+  const panel = document.getElementById('ppt-web-panel');
+  if (panel) panel.classList.toggle('wp-over', !isGuestCastMode && full);
   layer.classList.toggle('web-fs', full);
   const W = full ? window.innerWidth : st.width * b.width / 100, H = full ? window.innerHeight : st.height * b.height / 100;
   layer.style.left = full ? '0px' : (st.left - fr.left + st.width * b.left / 100) + 'px';
@@ -4302,7 +4323,7 @@ function webRenderPanel() {
       <button type="button" class="go" onclick="webCommand('start')" ${running ? 'disabled' : ''}>▶ 시연 시작</button>
       <button type="button" onclick="webCommand('reset')">↺ 처음부터</button>
       <button type="button" onclick="nextSlide()">다음 장 ▶</button>
-      ${fresh ? '' : '<button type="button" onclick="webLocalCommand(\'mine\')" title="송출 화면 없이 이 화면에서만 재생 (팀원·송출 화면에는 영향 없음)">🧑 내 화면에서 재생</button>'}
+      ${fresh || !webIsTeam() ? '' : '<button type="button" onclick="webLocalCommand(\'mine\')" title="송출 화면 없이 이 화면에서만 재생 (팀원·송출 화면에는 영향 없음)">🧑 내 화면에서 재생</button>'}
       ${fresh ? '' : '<button type="button" class="go" onclick="openZepCastWindow()" title="이 컴퓨터에 송출 화면(?view=zep)을 새 창으로 엽니다 — ZEP 에서는 이 창을 공유">📺 송출 화면 열기</button>'}
       <button type="button" onclick="configureWebEmbed()">주소 변경</button>
     </div>`;
@@ -4315,7 +4336,9 @@ function webRenderPanel() {
 function webRenderLocalPanel(el, url) {
   const st = webLocal.on ? (webLocal.status || { phase: 'loading' }) : null;
   let state, pct = 0;
-  if (!st) state = '🧑 연습: [▶ 연습 재생]을 누르면 이 화면에서 시연이 재생됩니다 (송출 화면·팀원 화면에는 영향 없음)';
+  const team = webIsTeam();
+  if (!st) state = team ? '🧑 연습: [▶ 연습 재생]을 누르면 이 화면에서 시연이 재생됩니다 (송출 화면·팀원 화면에는 영향 없음)'
+    : '🔒 연습 재생은 팀원만 할 수 있습니다 — 이름을 고르면 열립니다 (본 발표 시연은 송출 화면에서 재생)';
   else if (webLocal.pending) state = '⏳ 시연 페이지 준비 중' + (st.terms_total ? ` · 터미널 ${st.terms_ready || 0}/${st.terms_total}` : '');
   else if (st.phase === 'running') { state = `▶ 연습 재생 중 ${webFmt(st.elapsed)} / ${webFmt(st.total)}` + (st.step ? ' · ' + st.step : ''); pct = st.total ? Math.min(100, st.elapsed / st.total * 100) : 0; }
   else if (st.phase === 'done') { state = '✔ 연습 시연 완료 — 다음 장으로 넘기세요'; pct = 100; }
@@ -4334,7 +4357,7 @@ function webRenderLocalPanel(el, url) {
       <span id="wp-vol-val" style="min-width:38px; text-align:right; font-family:monospace; font-weight:800; color:#5eead4;">${webLocal.vol}%</span>
     </div>
     <div class="wp-btns">
-      <button type="button" class="go" onclick="webLocalCommand('start')" ${running || webLocal.pending ? 'disabled' : ''}>▶ 연습 재생</button>
+      <button type="button" class="go" onclick="webLocalCommand('start')" ${running || webLocal.pending || !team ? 'disabled' : ''}>▶ 연습 재생</button>
       <button type="button" onclick="webLocalCommand('reset')" ${webLocal.on ? '' : 'disabled'}>↺ 처음부터</button>
       <button type="button" onclick="webLocalCommand('close')" ${webLocal.on ? '' : 'disabled'}>■ 닫기</button>
       <button type="button" onclick="nextSlide()">다음 장 ▶</button>
@@ -4355,7 +4378,7 @@ function applyWebSync(d) {
   if (typeof d.web_volume === 'number' && Date.now() > webVolHoldUntil) webVolume = d.web_volume;
   if (isGuestCastMode) webApplyVolume();
   let gChanged = false;
-  if (isGuestCastMode && typeof d.web_guest_g === 'string' && d.web_guest_g !== castGuestG) { castGuestG = d.web_guest_g; gChanged = true; }
+  if (typeof d.web_guest_g === 'string' && d.web_guest_g !== castGuestG) { castGuestG = d.web_guest_g; gChanged = isGuestCastMode || webLocal.on; }
   if (mapChanged || gChanged) { webSyncLayer(); webDecorateStage(); }
   const cmd = d.web_cmd || {};
   const cid = Number(cmd.id || 0);
@@ -6235,6 +6258,7 @@ async function pollPptState(forceFromSync = false) {
     const q = new URLSearchParams({
       cid: clientId,
       name: myName || (isGuestCastMode ? 'ZEP수신창' : '참가자'),
+      team: (typeof qaName === 'string' && qaName) || myName || '',
       role: role,
       vready: String(mine.vready),
       vtotal: String(mine.vtotal),

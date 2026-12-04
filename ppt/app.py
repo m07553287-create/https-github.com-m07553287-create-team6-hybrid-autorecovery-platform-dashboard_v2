@@ -433,6 +433,8 @@ def _collect_pics_with_box(node, ns, parent_tf=None, kinds=("pic",)):
 
 # ===== 웹 시연 클립: 슬라이드 도형 안에 'WEP_CLIP01'(또는 WEB_CLIP01) 문구가 있으면 그 도형 영역을 웹 페이지로 대체 =====
 WEB_CLIP_RE = re.compile(r"WE[BP]_CLIP(\d{1,3})", re.I)
+# 개인 연습 재생(실제 콘솔 터미널)을 쓸 수 있는 팀원 — 송출 화면(?view=zep)과 이 이름들에만 시연 게스트 키를 보낸다
+PPT_TEAM_NAMES = {n.strip() for n in os.environ.get("PPT_TEAM_NAMES", "이근규,정다운,최진태,백승호,정혜빈").split(",") if n.strip()}
 WEB_CLIPS_DEFAULT = {"WEP_CLIP01": "/term/?scenario=os_demo&u=정다운"}
 
 
@@ -2579,7 +2581,9 @@ class PptHandler(BaseHTTPRequestHandler):
                 snap["scripts_rev"] = int(ppt_state.get("scripts_rev") or 0)
                 snap.update(web_sync_fields_locked())
             snap["server"] = replica_public_status()
-            if crole == "zep" and WEB_CLIP_GUEST_G:
+            # 시연 게스트 링크: 송출 화면 + 팀원 개인 연습 재생 — 같은 조건으로 연다. 외부 게스트(팀원 명단 밖)에는 보내지 않는다.
+            cteam = (qs.get("team", [""])[0] or "")[:24]
+            if WEB_CLIP_GUEST_G and (crole == "zep" or cname in PPT_TEAM_NAMES or cteam in PPT_TEAM_NAMES):
                 snap["web_guest_g"] = WEB_CLIP_GUEST_G
             self.send_json(snap)
             return
