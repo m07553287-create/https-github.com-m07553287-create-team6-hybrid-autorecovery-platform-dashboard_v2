@@ -7,11 +7,14 @@
 
 노션 원문 슬라이드 번호(S01~S91)는 옛 덱 기준이라, 현재 덱(88장) 페이지는 아래 SLIDES 표가 기준이다.
 질문이 추가되면 SLIDES 에 'Q번호': [주 슬라이드, 보조…] 를 넣는다. 없으면 카테고리 기본 슬라이드를 쓴다.
+레포·운영 기록 대조 보강 문항(B*)은 qa_extra.py 의 EXTRA 에 두고, 노션 문항 뒤에 붙인다(src="repo").
 """
 import json
 import os
 import re
 import sys
+
+from qa_extra import EXTRA
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 HTML = os.path.join(HERE, "ppt.html")
@@ -119,8 +122,19 @@ def main():
         sys.exit(__doc__)
     md = open(sys.argv[1], encoding="utf-8").read()
     items = parse(md)
+    n_notion = len(items)
+    seen = {it["id"] for it in items}
+    for ex in EXTRA:
+        if ex["id"] in seen:
+            sys.exit(f"보강 문항 id 중복: {ex['id']}")
+        if ex["cat"] not in CATS:
+            sys.exit(f"보강 문항 카테고리 없음: {ex['id']} cat={ex['cat']}")
+        seen.add(ex["id"])
+        items.append({"id": ex["id"], "cat": ex["cat"], "q": ex["q"], "a": ex["a"].strip(),
+                      "slides": ex["slides"], "src": "repo"})
     cats = [{"id": c, **CATS[c]} for c in CAT_ORDER]
-    bank = {"source": "Notion · 최종 발표 질문 대비", "cats": cats, "items": items}
+    bank = {"source": f"Notion · 최종 발표 질문 대비 {n_notion}건 + 레포 대조 보강 {len(items) - n_notion}건",
+            "cats": cats, "items": items}
     payload = json.dumps(bank, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
     block = f'{START}\n<script type="application/json" id="qa-bank">{payload}</script>\n{END}'
     html = open(HTML, encoding="utf-8").read()
@@ -131,7 +145,7 @@ def main():
     by = {}
     for it in items:
         by[it["cat"]] = by.get(it["cat"], 0) + 1
-    print(f"Q&A {len(items)}건 주입 — " + ", ".join(f"{CATS[c]['label']} {by.get(c, 0)}" for c in CAT_ORDER))
+    print(f"Q&A {len(items)}건(노션 {n_notion} + 보강 {len(items) - n_notion}) 주입 — " + ", ".join(f"{CATS[c]['label']} {by.get(c, 0)}" for c in CAT_ORDER))
 
 
 if __name__ == "__main__":
