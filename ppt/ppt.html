@@ -2254,6 +2254,14 @@
 // URL 파라미터 확인 (ZEP 수신 전용 모드 체크)
 const urlParams = new URLSearchParams(window.location.search);
 const isGuestCastMode = urlParams.get('view') === 'zep' || urlParams.get('mode') === 'cast' || urlParams.get('mode') === 'zep';
+// 개인 연습 송출창 (?view=zep&practice=1&pid=..): 실제 송출 화면과 똑같이 그리되, 서버(팀) 대신 내 연습 창을 따라간다.
+// 같은 브라우저의 연습 창 ↔ 송출창은 BroadcastChannel 로만 주고받는다 (서버·팀원·실제 송출 화면에 영향 없음)
+const isPracticeCast = isGuestCastMode && urlParams.get('practice') === '1';
+const pcChan = (typeof BroadcastChannel !== 'undefined') ? new BroadcastChannel('figteam-ppt-practice-cast') : null;
+const pcPid = isPracticeCast ? (urlParams.get('pid') || '') : (() => {
+  try { let v = sessionStorage.getItem('fig.ppt.pcpid'); if (!v) { v = Math.random().toString(36).slice(2, 10); sessionStorage.setItem('fig.ppt.pcpid', v); } return v; }
+  catch (e) { return Math.random().toString(36).slice(2, 10); }
+})();
 
 if (isGuestCastMode) {
   document.body.classList.add('zep-cast-mode');
@@ -2280,6 +2288,11 @@ function audioGateInit() {
   gate.classList.add('show');
 }
 
+function openPracticeCastWindow() {
+  window.open('/ppt?view=zep&practice=1&pid=' + encodeURIComponent(pcPid), 'zep_practice_cast_' + pcPid, 'width=1920,height=1080,menubar=no,toolbar=no,location=no,status=no');
+  showPptToast('📺 연습 송출창을 열었습니다 — 실제 송출 화면과 같은 모습으로 내 연습 진행을 따라갑니다 (팀·서버에는 영향 없음)');
+  setTimeout(pcSendState, 1500);
+}
 function openZepCastWindow() {
   window.open('/ppt?view=zep', 'zep_cast_display', 'width=1920,height=1080,menubar=no,toolbar=no,location=no,status=no');
 }
@@ -2364,7 +2377,7 @@ let activeDeckVersion = 0;
 let activeAspectRatio = 16 / 9;
 let customSlides = [];
 let deckMedia = [];
-let isSyncOn = isGuestCastMode; // 기본은 LIVE OFF (ZEP 수신창 ?view=zep 만 자동 LIVE ON)
+let isSyncOn = isGuestCastMode && !isPracticeCast; // 기본은 LIVE OFF (ZEP 수신창 ?view=zep 만 자동 LIVE ON)
 let liveWaitActive = false;
 let isLaserActive = false;
 let myName = localStorage.getItem('figteam_ppt_name') || '';
@@ -2573,6 +2586,7 @@ function getMySlideReadiness() {
 }
 
 function getMyClientRole() {
+  if (isPracticeCast) return 'viewer';   // 연습 송출창은 실제 송출 화면 수(zep)에 넣지 않는다
   if (isGuestCastMode) return 'zep';
   if (myName && myName === currentPresenter) return 'presenter';
   return 'viewer';
@@ -3726,6 +3740,7 @@ function applyYouTubeRemoteState(mediaId, ms, serverNow) {
 }
 
 function applyRemoteMediaState(ms, serverNow) {
+  if (isPracticeCast) return;   // 연습 송출창: 영상은 내 연습 창을 따라간다 (pcApplyMedia)
   if (!ms || Number(ms.slide) !== Number(currentSlide) || !ms.media_id) return;
   if (!isSyncOn && !isGuestCastMode) return;
 
@@ -4098,6 +4113,10 @@ function webLocalSetVolume(v) {
 }
 async function webLocalCommand(cmd) {
   if (!webEmbedFor(currentSlide)) return;
+  if (pcConnected() && cmd !== 'close') {
+    if (cmd !== 'reset' && !webIsTeam()) { showPptToast('연습 재생은 팀원만 할 수 있습니다 — 하단 대화창에서 이름을 먼저 고르세요', true); return; }
+    pcSendCmd(cmd === 'reset' ? 'reset' : 'start'); return;
+  }
   if (cmd === 'close') { webLocal.on = false; webLocal.force = false; webLocal.fs = false; webLocal.pending = ''; webSyncLayer(); webRenderPanel(); return; }
   if (cmd === 'reset') {
     const b = webBridge(); if (b) { try { b.reset(); } catch (e) {} }
@@ -4277,6 +4296,7 @@ function webReportStatus() {
   if (st.audio === 'blocked') st.msg = '송출 화면 음성이 차단됐습니다 — 송출 브라우저 화면을 한 번 클릭하세요';
   else if (!audioUnlocked && st.phase !== 'running' && !st.msg) st.msg = '송출 화면을 한 번 클릭해 두면 음성 차단을 막을 수 있습니다';
   st.slide = currentSlide;
+  if (isPracticeCast) { pcPost({ t: 'cast', web: st, slide: currentSlide }); return; }
   webAction({ action: 'web_status', status: st });
 }
 setInterval(webReportStatus, 1000);
@@ -4334,6 +4354,7 @@ function webRenderPanel() {
 }
 
 function webRenderLocalPanel(el, url) {
+  if (pcConnected()) { webRenderPracticeCastPanel(el, url); return; }
   const st = webLocal.on ? (webLocal.status || { phase: 'loading' }) : null;
   let state, pct = 0;
   const team = webIsTeam();
@@ -4361,11 +4382,121 @@ function webRenderLocalPanel(el, url) {
       <button type="button" onclick="webLocalCommand('reset')" ${webLocal.on ? '' : 'disabled'}>↺ 처음부터</button>
       <button type="button" onclick="webLocalCommand('close')" ${webLocal.on ? '' : 'disabled'}>■ 닫기</button>
       <button type="button" onclick="nextSlide()">다음 장 ▶</button>
+      ${team ? '<button type="button" onclick="openPracticeCastWindow()" title="실제 송출 화면과 똑같은 창을 따로 띄워 내 연습 진행을 따라가게 합니다 (서버·팀에는 영향 없음)">📺 연습 송출창 열기</button>' : ''}
     </div>`;
   const dragging = document.activeElement && document.activeElement.type === 'range' && el.contains(document.activeElement);
   if (el._html !== html && !dragging) { el.innerHTML = html; el._html = html; }
   el.classList.add('show');
 }
+
+
+function webRenderPracticeCastPanel(el, url) {
+  const st = pcLast.web;
+  const on = st && Number(pcLast.slide) === Number(currentSlide);
+  let state, pct = 0;
+  if (!on) state = '📺 연습 송출창 연결됨 — 송출창이 이 장으로 오는 중';
+  else if (st.phase === 'running') { state = `▶ 연습 송출창 재생 중 ${webFmt(st.elapsed)} / ${webFmt(st.total)}` + (st.step ? ' · ' + st.step : ''); pct = st.total ? Math.min(100, st.elapsed / st.total * 100) : 0; }
+  else if (st.phase === 'done') { state = '✔ 시연 완료 — 다음 장으로 넘기세요'; pct = 100; }
+  else if (st.phase === 'ready') state = `✅ 준비됨 · 터미널 ${st.terms_ready}/${st.terms_total}`;
+  else state = '⏳ 준비 중' + (st.terms_total ? ` · 터미널 ${st.terms_ready || 0}/${st.terms_total}` : '');
+  const warn = on && st.msg ? st.msg : '';
+  const running = on && st.phase === 'running';
+  const html = `
+    <div class="wp-top"><span class="wp-title">🖥 라이브 시연 · 📺 연습 송출창</span><span class="wp-sub">실제 송출 화면과 같은 창에서 재생 · 팀·서버에는 영향 없음 · ${cfgEscPpt(url)}</span></div>
+    <div class="wp-state">${state}</div>
+    ${warn ? `<div class="wp-warn">${cfgEscPpt(warn)}</div>` : ''}
+    <div class="wp-bar"><i style="width:${pct}%"></i></div>
+    <div class="wp-vol" style="display:flex; align-items:center; gap:8px; margin:6px 0 4px; font-size:12px; color:#cbd5e1;">
+      <span>${webLocal.vol === 0 ? '🔇' : '🔊'} 연습 음량</span>
+      <input type="range" min="0" max="100" step="1" value="${webLocal.vol}" oninput="webLocalSetVolume(this.value)" style="flex:1; min-width:110px; accent-color:#14b8a6;">
+      <span id="wp-vol-val" style="min-width:38px; text-align:right; font-family:monospace; font-weight:800; color:#5eead4;">${webLocal.vol}%</span>
+    </div>
+    <div class="wp-btns">
+      <button type="button" class="go" onclick="webLocalCommand('start')" ${running || !webIsTeam() ? 'disabled' : ''}>▶ 시연 시작</button>
+      <button type="button" onclick="webLocalCommand('reset')">↺ 처음부터</button>
+      <button type="button" onclick="nextSlide()">다음 장 ▶</button>
+    </div>`;
+  const dragging = document.activeElement && document.activeElement.type === 'range' && el.contains(document.activeElement);
+  if (el._html !== html && !dragging) { el.innerHTML = html; el._html = html; }
+  el.classList.add('show');
+}
+
+// ── 개인 연습 송출창 연동 (같은 브라우저 안에서만: 연습 창 → 송출창 = 슬라이드·영상·시연 명령, 송출창 → 연습 창 = 시연 상태) ──
+let pcLast = { at: 0, web: null, slide: 0 };       // 연습 창: 송출창이 보낸 최근 상태
+let pcLastCmd = null, pcPending = null;               // 송출창: 마지막으로 받은 명령, 페이지 준비를 기다리는 명령
+let pcCmdSeq = Date.now() % 1e9, pcCmd = { id: 0, cmd: '' };
+function pcPost(m) { if (!pcChan) return; try { pcChan.postMessage(Object.assign({ pid: pcPid, at: Date.now() }, m)); } catch (e) {} }
+function pcConnected() { return !isGuestCastMode && Date.now() - pcLast.at < 3000; }
+function pcMediaSnapshot() {
+  return (deckMedia || []).filter(m => Number(m.slide) === Number(currentSlide)).map(m => {
+    const v = document.getElementById('ppt-vid-' + m.id);
+    if (v) return { id: m.id, k: 'v', playing: !v.paused && !v.ended, time: v.currentTime || 0 };
+    const y = ytPlayers[m.id];
+    if (y && y.ready && y.player) { try { return { id: m.id, k: 'y', playing: y.player.getPlayerState() === 1, time: y.player.getCurrentTime() || 0 }; } catch (e) {} }
+    return null;
+  }).filter(Boolean);
+}
+function pcSendState() {
+  if (isGuestCastMode || !pcChan) return;
+  pcPost({ t: 'state', slide: currentSlide, vol: webLocal.vol, media: pcMediaSnapshot(), cmd: pcCmd });
+}
+function pcSendCmd(cmd) { pcCmd = { id: ++pcCmdSeq, cmd }; pcSendState(); }
+if (!isGuestCastMode) setInterval(pcSendState, 700);
+// 송출창: 연습 창의 영상 재생 상태를 그대로 따라간다 (0.8초 넘게 어긋나면 맞춤)
+function pcApplyMedia(list) {
+  (list || []).forEach(x => {
+    if (x.k === 'v') {
+      const v = document.getElementById('ppt-vid-' + x.id); if (!v) return;
+      if (Math.abs((v.currentTime || 0) - x.time) > 0.8) { try { v.currentTime = x.time; } catch (e) {} }
+      if (x.playing && v.paused) { v.muted = false; v.play().catch(() => { v.muted = true; v.play().catch(() => {}); }); }
+      else if (!x.playing && !v.paused) { try { v.pause(); } catch (e) {} }
+    } else if (x.k === 'y') {
+      const y = ytPlayers[x.id]; if (!y || !y.ready || !y.player) return;
+      try {
+        if (Math.abs((y.player.getCurrentTime() || 0) - x.time) > 1.2) y.player.seekTo(x.time, true);
+        const playing = y.player.getPlayerState() === 1;
+        if (x.playing && !playing) y.player.playVideo(); else if (!x.playing && playing) y.player.pauseVideo();
+      } catch (e) {}
+    }
+  });
+}
+// 송출창: 시연 명령 실행 (페이지가 아직 준비 중이면 준비될 때까지·최대 12초 기다렸다가 시작)
+function pcRunPending() {
+  if (!pcPending) return;
+  if (!webEmbedFor(currentSlide)) { pcPending = null; return; }
+  const b = webBridge(); if (!b) return;
+  let st = null; try { st = b.status(); } catch (e) {}
+  if (pcPending.cmd === 'reset') { try { b.reset(); } catch (e) {} webSetFs(false); pcPending = null; setTimeout(webReportStatus, 300); return; }
+  if ((st && st.phase === 'ready') || Date.now() - pcPending.since > 12000) {
+    webApplyVolume(true);
+    try { b.start(); } catch (e) {}
+    webSetFs(true); pcPending = null; setTimeout(webReportStatus, 300);
+  }
+}
+if (isPracticeCast) {
+  try { document.title = '[연습 송출] ' + document.title; } catch (e) {}
+  setInterval(() => {
+    pcRunPending();
+    if (!webEmbedFor(currentSlide)) pcPost({ t: 'cast', slide: currentSlide, web: null });   // 시연 장에서는 webReportStatus 가 보낸다
+  }, 1000);
+}
+if (pcChan) pcChan.onmessage = (ev) => {
+  const m = ev.data || {};
+  if (m.pid !== pcPid) return;
+  if (isPracticeCast && m.t === 'state') {
+    if (Number(m.slide) && Number(m.slide) !== currentSlide) renderSlide(Number(m.slide));
+    if (typeof m.vol === 'number' && m.vol !== webVolume) { webVolume = m.vol; webApplyVolume(true); }
+    pcApplyMedia(m.media);
+    const c = m.cmd || {}, cid = Number(c.id || 0);
+    if (pcLastCmd === null) pcLastCmd = cid;            // 창을 연 순간의 지난 명령은 실행하지 않는다
+    else if (cid && cid !== pcLastCmd) { pcLastCmd = cid; pcPending = { cmd: c.cmd, since: Date.now() }; pcRunPending(); }
+  } else if (!isGuestCastMode && m.t === 'cast') {
+    const was = pcConnected();
+    pcLast = { at: Date.now(), web: m.web || null, slide: m.slide };
+    if (!was && webLocal.on) webLocalCommand('close');   // 연습 송출창이 붙으면 내 화면 재생은 닫는다 (터미널 중복 방지)
+    webRenderPanel();
+  }
+};
 
 // SSE·폴링 공통: 서버 상태 반영
 function applyWebSync(d) {
@@ -4375,7 +4506,7 @@ function applyWebSync(d) {
   const mapChanged = JSON.stringify(next) !== JSON.stringify({ m: webEmbedMap, s: webSlots, c: webClips });
   webEmbedMap = next.m; webSlots = next.s; webClips = next.c;
   webStatus = d.web_status || {};
-  if (typeof d.web_volume === 'number' && Date.now() > webVolHoldUntil) webVolume = d.web_volume;
+  if (!isPracticeCast && typeof d.web_volume === 'number' && Date.now() > webVolHoldUntil) webVolume = d.web_volume;
   if (isGuestCastMode) webApplyVolume();
   let gChanged = false;
   if (typeof d.web_guest_g === 'string' && d.web_guest_g !== castGuestG) { castGuestG = d.web_guest_g; gChanged = isGuestCastMode || webLocal.on; }
@@ -4385,7 +4516,9 @@ function applyWebSync(d) {
   if (lastWebCmdId < 0) { lastWebCmdId = cid; }
   else if (cid > lastWebCmdId) {
     lastWebCmdId = cid;
-    if (isGuestCastMode && webEmbedFor(currentSlide)) {
+    if (isPracticeCast) {
+      // 팀 진행자의 시연 명령은 연습 송출창에 적용하지 않는다
+    } else if (isGuestCastMode && webEmbedFor(currentSlide)) {
       const b = webBridge();
       if (!b) webAction({ action: 'web_status', status: { slide: currentSlide, phase: 'loading', msg: '시연 페이지가 아직 준비되지 않아 명령을 실행하지 못했습니다' } });
       else {
@@ -5367,6 +5500,7 @@ function checkLiveWaitProgress() {
 
 function startLiveOnWait() {
   if (isGuestCastMode) {
+    if (isPracticeCast) return;
     isSyncOn = true;
     applySyncModeUi();
     return;
@@ -6257,7 +6391,7 @@ async function pollPptState(forceFromSync = false) {
     const tel = getActiveMediaTelemetry();
     const q = new URLSearchParams({
       cid: clientId,
-      name: myName || (isGuestCastMode ? 'ZEP수신창' : '참가자'),
+      name: isPracticeCast ? ((qaName || myName || '팀원') + ' 연습송출').slice(0, 24) : (myName || (isGuestCastMode ? 'ZEP수신창' : '참가자')),
       team: (typeof qaName === 'string' && qaName) || myName || '',
       role: role,
       vready: String(mine.vready),
@@ -6388,7 +6522,7 @@ async function pollPptState(forceFromSync = false) {
     }
 
     // 5. 레이저 포인터 수신 렌더링
-    if (!isLaserActive && d.laser && d.laser.active) {
+    if (!isLaserActive && !isPracticeCast && d.laser && d.laser.active) {
       const dot = document.getElementById('laser-dot');
       dot.style.display = 'block';
       dot.style.left = d.laser.x + '%';
