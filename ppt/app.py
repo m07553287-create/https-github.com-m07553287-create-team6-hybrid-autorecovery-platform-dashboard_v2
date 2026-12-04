@@ -71,6 +71,7 @@ os.makedirs(DECKS_DIR, exist_ok=True)
 ppt_lock = threading.Lock()
 state_cond = threading.Condition(ppt_lock)
 state_event_seq = 0
+qa_event_seq = 0
 git_publish_lock = threading.Lock()
 
 
@@ -79,6 +80,26 @@ def notify_state_change_locked():
     global state_event_seq
     state_event_seq += 1
     state_cond.notify_all()
+
+
+def notify_qa_change_locked():
+    """ppt_lock 보유 상태에서 호출 — Q&A 공유 메모·지금 질문만 바뀐 경우. 슬라이드 sync 이벤트와 분리해 보낸다."""
+    global qa_event_seq
+    qa_event_seq += 1
+    state_cond.notify_all()
+
+
+QA_PAD_MAX = 2000
+QA_PAD_NAMES_MAX = 12
+
+
+def qa_payload_locked() -> dict:
+    return {
+        "server_now": time.time(),
+        "rev": int(ppt_state.get("qa_rev") or 0),
+        "pads": ppt_state.get("qa_pads") or {},
+        "focus": ppt_state.get("qa_focus") or {"id": "", "by": "", "at": 0.0},
+    }
 
 
 def git_cdn_enabled() -> bool:
@@ -973,6 +994,10 @@ def default_state():
         "scripts": {},
         "scripts_rev": 0,
         "talk": default_talk(),
+        # Q&A 실시간 공유: 팀원별 메모 {이름: {"text", "at"}} · 지금 받은 질문 {"id", "by", "at"}
+        "qa_pads": {},
+        "qa_focus": {"id": "", "by": "", "at": 0.0},
+        "qa_rev": 0,
         # 진행자·팀원 → 송출 화면 원격 명령 (start / reset), 송출 화면 → 전원 진행 상태 보고
         "web_cmd": {"id": 0, "cmd": "", "slide": 0, "by": "", "at": 0.0},
         "web_status": {},
@@ -994,7 +1019,7 @@ def load_state():
                 "active_deck_id", "active_deck_name", "active_deck_type",
                 "deck_version", "aspect_ratio",
                 "slides", "media", "current_slide", "total_slides", "presenter",
-                "presenter_lock", "updated_by", "web_embeds", "web_volume", "yt_volume", "yt_rate", "scripts", "scripts_rev", "talk", "last_updated",
+                "presenter_lock", "updated_by", "web_embeds", "web_volume", "yt_volume", "yt_rate", "scripts", "scripts_rev", "talk", "qa_pads", "qa_focus", "qa_rev", "last_updated",
             ):
                 if k in saved:
                     st[k] = saved[k]
@@ -1029,7 +1054,7 @@ def save_state_locked():
                 "active_deck_id", "active_deck_name", "active_deck_type",
                 "deck_version", "aspect_ratio",
                 "slides", "media", "current_slide", "total_slides", "presenter",
-                "presenter_lock", "updated_by", "last_updated", "web_embeds", "web_volume", "yt_volume", "yt_rate", "scripts", "scripts_rev", "talk",
+                "presenter_lock", "updated_by", "last_updated", "web_embeds", "web_volume", "yt_volume", "yt_rate", "scripts", "scripts_rev", "talk", "qa_pads", "qa_focus", "qa_rev",
             )
         }
         tmp = STATE_FILE + ".tmp"
@@ -1408,7 +1433,7 @@ REPLICA_MAX_DECK_BYTES = 1024 * 1024 * 1024
 REPLICA_STATE_KEYS = (
     "active_deck_id", "active_deck_name", "active_deck_type", "deck_version", "aspect_ratio",
     "slides", "media", "current_slide", "total_slides", "presenter",
-    "presenter_lock", "updated_by", "last_updated", "web_embeds", "web_volume", "yt_volume", "yt_rate", "scripts", "scripts_rev", "talk",
+    "presenter_lock", "updated_by", "last_updated", "web_embeds", "web_volume", "yt_volume", "yt_rate", "scripts", "scripts_rev", "talk", "qa_pads", "qa_focus", "qa_rev",
 )
 DECK_ID_RE = re.compile(r"deck_[A-Za-z0-9_-]{6,60}")
 
@@ -1643,6 +1668,7 @@ def replica_apply_state(snap: dict) -> dict:
         finally:
             _replica_tls.applying = False
         notify_state_change_locked()
+        notify_qa_change_locked()
     return {"applied": True}
 
 
@@ -2289,13 +2315,20 @@ class PptHandler(BaseHTTPRequestHandler):
                         "html_ver": html_version(),
                         **web_sync_fields_locked(),
                     }
+                    last_qa_seq = qa_event_seq
+                    init_qa = qa_payload_locked()
                 self.wfile.write(f"event: sync\ndata: {json.dumps(init_payload, ensure_ascii=False)}\n\n".encode("utf-8"))
+                self.wfile.write(f"event: qa\ndata: {json.dumps(init_qa, ensure_ascii=False)}\n\n".encode("utf-8"))
                 self.wfile.flush()
 
                 while True:
+                    qa_out = None
                     with state_cond:
-                        if state_event_seq == last_seq:
+                        if state_event_seq == last_seq and qa_event_seq == last_qa_seq:
                             state_cond.wait(timeout=15.0)
+                        if qa_event_seq != last_qa_seq:
+                            last_qa_seq = qa_event_seq
+                            qa_out = qa_payload_locked()
                         cur_seq = state_event_seq
                         if cur_seq != last_seq:
                             last_seq = cur_seq
@@ -2324,7 +2357,9 @@ class PptHandler(BaseHTTPRequestHandler):
                             payload = None
                     if payload is not None:
                         self.wfile.write(f"event: sync\ndata: {json.dumps(payload, ensure_ascii=False)}\n\n".encode("utf-8"))
-                    else:
+                    if qa_out is not None:
+                        self.wfile.write(f"event: qa\ndata: {json.dumps(qa_out, ensure_ascii=False)}\n\n".encode("utf-8"))
+                    if payload is None and qa_out is None:
                         self.wfile.write(b": ping\n\n")
                     self.wfile.flush()
             except (BrokenPipeError, ConnectionResetError, OSError):
@@ -2510,6 +2545,12 @@ class PptHandler(BaseHTTPRequestHandler):
             if crole == "zep" and WEB_CLIP_GUEST_G:
                 snap["web_guest_g"] = WEB_CLIP_GUEST_G
             self.send_json(snap)
+            return
+
+        if path == "/api/ppt/qa":
+            with ppt_lock:
+                out = qa_payload_locked()
+            self.send_json({"status": "ok", **out})
             return
 
         if path == "/api/ppt/scripts":
@@ -3097,6 +3138,33 @@ class PptHandler(BaseHTTPRequestHandler):
                             "scripts_rev": ppt_state["scripts_rev"],
                             "deck_version": ppt_state.get("deck_version", 1),
                         })
+                        return
+                    elif act in ("qa_pad", "qa_focus"):
+                        # Q&A 공유는 발표 중에도 허용 (스크립트 잠금과 무관)
+                        who = str(data.get("name") or actor or "").strip()[:24]
+                        if not who:
+                            self.send_json({"status": "error", "message": "이름을 먼저 고르세요."}, status=400)
+                            return
+                        now_t = time.time()
+                        if act == "qa_pad":
+                            text = str(data.get("text") or "").replace("\r\n", "\n").replace("\r", "\n")[:QA_PAD_MAX]
+                            pads = dict(ppt_state.get("qa_pads") or {})
+                            if text.strip():
+                                pads[who] = {"text": text, "at": now_t}
+                            else:
+                                pads.pop(who, None)
+                            if len(pads) > QA_PAD_NAMES_MAX:   # 오래된 메모부터 정리
+                                keep = sorted(pads.items(), key=lambda kv: kv[1].get("at", 0), reverse=True)[:QA_PAD_NAMES_MAX]
+                                pads = dict(keep)
+                            ppt_state["qa_pads"] = pads
+                        else:
+                            qid = str(data.get("id") or "").strip()[:16]
+                            ppt_state["qa_focus"] = {"id": qid, "by": who if qid else "", "at": now_t}
+                        ppt_state["qa_rev"] = int(ppt_state.get("qa_rev") or 0) + 1
+                        ppt_state["last_updated"] = now_t
+                        save_state_locked()
+                        notify_qa_change_locked()
+                        self.send_json({"status": "ok", "rev": ppt_state["qa_rev"]})
                         return
                     elif act == "laser":
                         laser = data.get("laser") or {"x": -1, "y": -1, "active": False, "sender": ""}

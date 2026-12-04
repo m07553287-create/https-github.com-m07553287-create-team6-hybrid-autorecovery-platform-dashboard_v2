@@ -1629,6 +1629,95 @@
   .srv-spark i.warn { background:#f59e0b; } .srv-spark i.bad { background:#ef4444; } .srv-spark i.fail { background:#7f1d1d; height:100% !important; }
   .srv-foot { display:flex; justify-content:space-between; align-items:center; margin-top:10px; font-size:11px; color:#64748b; }
   #server-badge { cursor:pointer !important; }
+
+  /* ───── Q&A 모드 (스크립트 패널 탭) ───── */
+  .pane-tabs { display: inline-flex; background: #020617; border: 1px solid #334155; border-radius: 8px; padding: 2px; gap: 2px; }
+  .pane-tab { background: transparent; border: 0; color: #94a3b8; font-size: 12px; font-weight: 800; padding: 3px 9px; border-radius: 6px; cursor: pointer; white-space: nowrap; }
+  .pane-tab.active { background: #0f3a4a; color: #e0f2fe; box-shadow: inset 0 0 0 1px #38bdf8; }
+  .pane-tab.qa.active { background: #3b1d5c; color: #f3e8ff; box-shadow: inset 0 0 0 1px #c084fc; }
+  .pane-tab .qa-dot { display: none; width: 7px; height: 7px; border-radius: 50%; background: #f43f5e; margin-left: 4px; vertical-align: middle; animation: qaPulse 1s infinite; }
+  .pane-tab.has-focus .qa-dot, #btn-qa-toggle.has-focus .qa-dot { display: inline-block; }
+  #btn-qa-toggle .qa-dot { display: none; width: 7px; height: 7px; border-radius: 50%; background: #f43f5e; margin-left: 4px; vertical-align: middle; animation: qaPulse 1s infinite; }
+  @keyframes qaPulse { 50% { opacity: 0.25; } }
+  .qa-view { display: none; flex: 1; min-height: 0; flex-direction: column; background: #070d1b; }
+  .script-pane.qa-mode .qa-view { display: flex; }
+  .script-pane.qa-mode #script-part-bar,
+  .script-pane.qa-mode #script-title-label,
+  .script-pane.qa-mode #script-read-view,
+  .script-pane.qa-mode #script-edit-view,
+  .script-pane.qa-mode #script-next-box,
+  .script-pane.qa-mode #btn-script-edit,
+  .script-pane.qa-mode #script-speaker-pill,
+  .script-pane.qa-mode #script-stats { display: none !important; }
+  .qa-focus { display: none; flex-shrink: 0; margin: 8px 10px 0; border: 1px solid #f43f5e; background: rgba(244,63,94,0.10); border-radius: 9px; overflow: hidden; }
+  .qa-focus.show { display: block; }
+  .qa-focus-head { display: flex; align-items: center; gap: 6px; padding: 6px 9px; font-size: 11.5px; color: #fecdd3; font-weight: 800; }
+  .qa-focus-head .grow { flex: 1; min-width: 0; }
+  .qa-focus-q { padding: 0 10px 6px; color: #fff; font-weight: 800; font-size: calc(var(--script-font-size, 18px) * 0.82); line-height: 1.45; }
+  .qa-focus-a { padding: 0 10px 9px; max-height: 24vh; overflow-y: auto; }
+  .qa-focus.folded .qa-focus-a { display: none; }
+  .qa-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px 10px 6px; flex-shrink: 0; border-bottom: 1px solid #1e293b; background: #0b1222; }
+  .qa-seg { display: inline-flex; border: 1px solid #334155; border-radius: 7px; overflow: hidden; }
+  .qa-seg button { background: #0f172a; color: #94a3b8; border: 0; border-right: 1px solid #334155; font-size: 11.5px; font-weight: 800; padding: 4px 8px; cursor: pointer; white-space: nowrap; }
+  .qa-seg button:last-child { border-right: 0; }
+  .qa-seg button.active { background: #581c87; color: #f3e8ff; }
+  .qa-search { flex: 1; min-width: 120px; background: #020617; border: 1px solid #334155; border-radius: 7px; color: #f8fafc; font-size: 12px; padding: 5px 9px; }
+  .qa-search:focus { outline: none; border-color: #c084fc; }
+  .qa-cats { display: flex; gap: 4px; overflow-x: auto; padding: 6px 10px; flex-shrink: 0; border-bottom: 1px solid #1e293b; scrollbar-width: thin; }
+  .qa-cats:empty { display: none; }
+  .qa-chip { flex-shrink: 0; background: #0f172a; border: 1px solid #334155; color: #cbd5e1; font-size: 11px; font-weight: 700; padding: 3px 8px; border-radius: 999px; cursor: pointer; white-space: nowrap; }
+  .qa-chip b { color: #64748b; font-weight: 800; margin-left: 3px; }
+  .qa-chip.active { background: #3b1d5c; border-color: #c084fc; color: #f3e8ff; }
+  .qa-chip.here { box-shadow: 0 0 0 1px #facc15 inset; }
+  .qa-list { flex: 1; min-height: 130px; overflow-y: auto; padding: 8px 10px 14px; scrollbar-width: thin; scrollbar-color: #334155 #070d1b; font-size: calc(var(--script-font-size, 18px) * 0.78); }
+  .qa-group { margin-bottom: 12px; }
+  .qa-group-head { position: sticky; top: -8px; z-index: 1; display: flex; align-items: center; gap: 6px; background: #070d1b; padding: 5px 2px; font-size: 11.5px; font-weight: 800; color: #a5b4fc; border-bottom: 1px dashed #1e293b; margin-bottom: 6px; }
+  .qa-group-head .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .qa-group-head .who { color: #fcd34d; font-weight: 700; }
+  .qa-group.current .qa-group-head { color: #facc15; }
+  .qa-group.current { border-left: 3px solid #facc15; padding-left: 7px; }
+  .qa-pg { background: #1e293b; border: 1px solid #334155; color: #e2e8f0; font-family: monospace; font-size: 10.5px; font-weight: 800; padding: 1px 6px; border-radius: 999px; cursor: pointer; white-space: nowrap; }
+  .qa-pg:hover { border-color: #38bdf8; color: #fff; }
+  .qa-pg.cur { background: #713f12; border-color: #facc15; color: #fef9c3; }
+  .qa-item { border: 1px solid #1e293b; background: #0b1222; border-radius: 9px; margin-bottom: 7px; overflow: hidden; }
+  .qa-item.pinned { border-color: #f43f5e; }
+  .qa-q { display: flex; gap: 7px; align-items: flex-start; padding: 8px 10px; cursor: pointer; color: #f1f5f9; font-weight: 800; line-height: 1.45; }
+  .qa-q:hover { background: #111a2e; }
+  .qa-id { flex-shrink: 0; background: #312e81; color: #c7d2fe; font-family: monospace; font-size: 0.82em; font-weight: 800; padding: 1px 6px; border-radius: 5px; margin-top: 2px; }
+  .qa-q .caret { margin-left: auto; color: #64748b; flex-shrink: 0; }
+  .qa-item.open .qa-q .caret { transform: rotate(90deg); }
+  .qa-body { display: none; padding: 0 10px 9px; }
+  .qa-item.open .qa-body { display: block; }
+  .qa-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-bottom: 6px; font-size: 10.5px; color: #94a3b8; }
+  .qa-meta .grow { flex: 1; }
+  .qa-pin { background: #1e293b; border: 1px solid #475569; color: #fecdd3; font-size: 10.5px; font-weight: 800; padding: 2px 7px; border-radius: 6px; cursor: pointer; }
+  .qa-pin.on { background: #881337; border-color: #f43f5e; color: #fff; }
+  .qa-a { color: #e2e8f0; line-height: 1.7; word-break: keep-all; overflow-wrap: break-word; }
+  .qa-a p { margin: 0 0 0.5em; }
+  .qa-a ul, .qa-a ol { margin: 0 0 0.5em; padding-left: 1.3em; }
+  .qa-a li { margin-bottom: 0.3em; }
+  .qa-a b { color: #fde68a; }
+  .qa-a code, .qa-q code, .qa-focus-q code { background: #1e293b; color: #7dd3fc; padding: 0 4px; border-radius: 4px; font-size: 0.9em; }
+  .qa-a mark, .qa-q mark { background: #a21caf; color: #fff; border-radius: 3px; padding: 0 2px; }
+  .qa-empty { color: #64748b; font-size: 12px; padding: 14px 4px; line-height: 1.6; }
+  .qa-note { color: #94a3b8; font-size: 11px; margin: 2px 2px 8px; }
+  .qa-memo { flex-shrink: 0; border-top: 2px solid #4c1d95; background: #0b1020; display: flex; flex-direction: column; max-height: 42%; min-height: 96px; }
+  .qa-memo.collapsed { min-height: 0; }
+  .qa-memo.collapsed .qa-memo-body { display: none; }
+  .qa-memo-head { display: flex; align-items: center; gap: 6px; padding: 5px 10px; font-size: 11.5px; font-weight: 800; color: #e9d5ff; flex-shrink: 0; }
+  .qa-memo-head .sub { color: #64748b; font-weight: 600; font-size: 10.5px; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .qa-memo-body { display: flex; flex-direction: column; gap: 5px; padding: 0 10px 8px; min-height: 0; flex: 1; }
+  .qa-others { overflow-y: auto; min-height: 0; flex: 1; display: flex; flex-direction: column; gap: 4px; scrollbar-width: thin; }
+  .qa-pad { background: #111827; border: 1px solid #1f2937; border-left: 3px solid #a78bfa; border-radius: 6px; padding: 4px 8px; }
+  .qa-pad-head { display: flex; gap: 6px; align-items: center; font-size: 10.5px; color: #94a3b8; }
+  .qa-pad-head b { color: #ddd6fe; font-size: 11.5px; }
+  .qa-pad-head .typing { color: #4ade80; font-weight: 800; }
+  .qa-pad-text { color: #f8fafc; font-size: calc(var(--script-font-size, 18px) * 0.78); line-height: 1.5; white-space: pre-wrap; word-break: break-word; }
+  .qa-mine { display: flex; gap: 5px; align-items: stretch; }
+  .qa-mine textarea { flex: 1; min-height: 44px; max-height: 120px; resize: vertical; background: #020617; border: 1px solid #6d28d9; border-radius: 7px; color: #fff; font-size: 12.5px; line-height: 1.45; padding: 6px 8px; font-family: inherit; }
+  .qa-mine textarea:focus { outline: none; border-color: #c084fc; box-shadow: 0 0 0 2px rgba(192,132,252,0.25); }
+  .qa-names { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; font-size: 11px; color: #94a3b8; }
+  .qa-names input { width: 110px; background: #020617; border: 1px solid #334155; border-radius: 6px; color: #fff; font-size: 11.5px; padding: 3px 7px; }
 </style>
 </head>
 <body>
@@ -1658,6 +1747,7 @@
       <button type="button" class="nav-btn" id="preload-status-badge" onclick="openReadinessModal()" style="font-size:11px; padding:5px 9px; font-weight:800; white-space:nowrap; display:none;" title="클릭하여 공유화면(ZEP)·참가자별 PPT 전체 통합 동기화 현황 확인"></button>
       <span id="part-count-badge" style="font-size:11px; color:#94a3b8; font-weight:700; white-space:nowrap; cursor:pointer;" onclick="openReadinessModal()" title="현재 라이브 접속자 및 PPT 전체 동기화 현황 보기">👥 1명</span>
       <button type="button" id="btn-script-toggle" class="nav-btn" onclick="toggleScriptPane()" style="background:#0f3a4a; border-color:#38bdf8; color:#e0f2fe; font-size:11.5px; padding:6px 9px;" title="슬라이드 옆 발표 스크립트 패널 열기/숨기기 (S)">📜 스크립트</button>
+      <button type="button" id="btn-qa-toggle" class="nav-btn" onclick="toggleQaMode()" style="background:#1e293b; border-color:#475569; color:#cbd5e1; font-size:11.5px; padding:6px 9px;" title="예상 질문·답변 + 팀원 실시간 공유 메모 (Q)">❓ Q&amp;A<span class="qa-dot"></span></button>
       <button id="laser-btn" class="laser-btn" onclick="toggleLaser()">🔴 레이저</button>
       <button class="nav-btn" onclick="toggleFullscreen()" style="padding:5px 9px;" title="브라우저 전체화면 (F)">⛶</button>
       <div class="more-menu" id="more-menu">
@@ -1758,7 +1848,10 @@
       <div class="script-head">
         <div class="script-head-top">
           <div class="script-head-title">
-            <span>📜 스크립트</span>
+            <span class="pane-tabs" role="tablist">
+              <button type="button" class="pane-tab active" id="pane-tab-script" onclick="setPaneMode('script')" title="발표 스크립트 (S)">📜 스크립트</button>
+              <button type="button" class="pane-tab qa" id="pane-tab-qa" onclick="setPaneMode('qa')" title="예상 질문·답변 + 실시간 공유 메모 (Q)">❓ Q&amp;A<span class="qa-dot"></span></button>
+            </span>
             <span class="script-slide-tag" id="script-slide-tag">1 / 3</span>
             <span class="script-speaker-pill" id="script-speaker-pill" style="display:none;"></span>
           </div>
@@ -1780,6 +1873,35 @@
             <button type="button" class="sc-btn" onclick="setScriptPaneRatio(0.28)" style="padding:3px 6px; font-size:10.5px;">좁게</button>
             <button type="button" class="sc-btn" onclick="setScriptPaneRatio(0.5)" style="padding:3px 6px; font-size:10.5px;">반반</button>
             <button type="button" class="sc-btn" onclick="setScriptPaneRatio(0.7)" style="padding:3px 6px; font-size:10.5px;">넓게</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Q&A 모드: 지금 질문(전원 고정) → 보기 전환·검색 → 카테고리 → 질문 목록 → 실시간 공유 메모 -->
+      <div class="qa-view" id="qa-view">
+        <div class="qa-focus" id="qa-focus"></div>
+        <div class="qa-toolbar">
+          <div class="qa-seg" id="qa-seg">
+            <button type="button" data-v="here" onclick="qaSetView('here')" title="지금 슬라이드에 연결된 질문만 (슬라이드를 넘기면 따라감)">📍 현재 장</button>
+            <button type="button" data-v="cat" onclick="qaSetView('cat')" title="질문 카테고리별 묶음">🗂 카테고리</button>
+            <button type="button" data-v="page" onclick="qaSetView('page')" title="슬라이드 페이지 순서대로 묶음">📄 페이지</button>
+          </div>
+          <input type="search" class="qa-search" id="qa-search" placeholder="🔍 질문 키워드 (예: SPOF, 40%, failback)" oninput="qaSearchInput(this.value)" onkeydown="if(event.key==='Escape'){this.value='';qaSearchInput('');}">
+        </div>
+        <div class="qa-cats" id="qa-cats"></div>
+        <div class="qa-list" id="qa-list"></div>
+        <div class="qa-memo" id="qa-memo">
+          <div class="qa-memo-head">💬 실시간 공유 메모<span class="sub" id="qa-memo-count">입력하면 바로 팀원 화면에 보입니다</span>
+            <button type="button" class="sc-btn" id="qa-memo-me" onclick="qaPickName()" title="메모에 표시할 내 이름">이름 선택 ▾</button>
+            <button type="button" class="sc-btn" id="qa-memo-col" onclick="qaToggleMemo()">▾ 접기</button>
+          </div>
+          <div class="qa-memo-body">
+            <div class="qa-others" id="qa-others"></div>
+            <div class="qa-names" id="qa-names"></div>
+            <div class="qa-mine" id="qa-mine">
+              <textarea id="qa-memo-input" maxlength="2000" placeholder="키워드·답변 힌트를 입력하면 바로 공유됩니다 (예: Q7-2 → 6단계 롤백, 대답: 최진태)" oninput="qaPadInput()" onblur="qaPadSend()"></textarea>
+              <button type="button" class="sc-btn" onclick="qaPadClear()" title="내 메모 지우기 (팀원 화면에서도 사라짐)">지우기</button>
+            </div>
           </div>
         </div>
       </div>
@@ -2051,6 +2173,9 @@
   </div>
 </div>
 
+<!--QA_BANK_START-->
+<script type="application/json" id="qa-bank">{"source":"Notion · 최종 발표 질문 대비","cats":[{"id":0,"label":"공통·요약","who":"전원","slides":[11,81]},{"id":6,"label":"개요·KPI·L1~L3","who":"이근규","slides":[4,5,6,15]},{"id":1,"label":"인프라·가상화","who":"정다운","slides":[20,21]},{"id":2,"label":"네트워크·보안","who":"정다운","slides":[18,22]},{"id":3,"label":"k3s·데이터","who":"정다운","slides":[23]},{"id":4,"label":"확장·KT API","who":"정다운","slides":[26]},{"id":5,"label":"협업·운영","who":"전원","slides":[10]},{"id":7,"label":"Edge·복제·백업","who":"최진태","slides":[27,28,29,30,31,32,33,34,35,36,37,38]},{"id":8,"label":"관제·대시보드","who":"백승호","slides":[39,40,41,42,43,44,45,46,47,48,49,50,51]},{"id":9,"label":"IaC·CI/CD","who":"정혜빈","slides":[52,53,54,55,56,57,58,59,60,61,62,63,64]},{"id":10,"label":"복구·계측·앱","who":"이근규","slides":[65,66,67,68,69,70,71,72,73,74,75,76,77,78,79]},{"id":11,"label":"평가·심층 방어","who":"이근규","slides":[80,81,82,83,84,85,86,87,88]}],"items":[{"id":"S0-1","cat":0,"q":"한 줄 요약 — 계획과 실제가 왜 다른가? (k8s → k3s 전환)","a":"초기 목표는 온프렘 OpenStack + KT Cloud API 자원을 묶은 **표준 K8s(`kubeadm`) 완성**이었으나, **노트북 1대(30GB) 3계층 중첩의 물리 한계와 3주 일정·비용 제약** 속에서 **CNCF 인증 경량 배포판 `k3s`로 현실 전환**해 전체 DR·자동복구 시연을 완주했습니다. KT Cloud 하이브리드 워커 조인은 **9.9ms PoC까지 실측 검증**했으며, 상시 자동확장 및 표준 `k8s` 전환 로드맵을 명확히 열어두었습니다.","slides":[1,11]},{"id":"S0-2","cat":0,"q":"계획 대비 현황 (Plan vs Actual) — 무엇을 했고, 무엇이 남았나?","a":"- **1. 온프렘 OpenStack** — 초기 계획 (Goal): 멀티노드 OpenStack IaaS 구축 / 실제 진행 현황 (As-Is): `s1` 1대(20 vCPU / 30GB) 위 VMware + Packstack 4노드(`controller`, `compute1/3/4`) · OVN 3망 안정 운영 / 미완료 구간 및 사유 (Gap): `compute2`/`k8s-w2`는 메모리 확보·1:1 역할 고정을 위해 삭제\n- **2. 쿠버네티스 계층** — 초기 계획 (Goal): OpenStack 위 표준 `k8s(kubeadm)` 멀티노드 / 실제 진행 현황 (As-Is): **`k3s` 2노드(`k8s-cp1`, `k8s-w1`) 전환 완료** — L1 자가치유·Argo CD·NodePort·GTID 복제 완주 / 미완료 구간 및 사유 (Gap): `etcd`·`swap off` 메모리 부담으로 표준 `kubeadm` 미적용 (호스트명만 `k8s-*` 유지)\n- **3. KT Cloud API 확장** — 초기 계획 (Goal): 부족한 온프렘 자원을 KT Cloud API로 보충해 표준 `k8s` 완성 / 실제 진행 현황 (As-Is): `ktk8s-w1`(`10.200.0.5`), `ktk8s-w2`(`10.200.0.6`) 각 2c/4G 준비 + **11/23 `ktk8s-w1` WG 9.9ms `k3s` 워커 조인·파드 분산 PoC 검증 완료** / 미완료 구간 및 사유 (Gap): API 기반 On-Demand 자동 기동·조인 상시화 및 표준 `k8s` 재구축은 3주 일정·비용(평시 `Stopped`)·역할 경계로 미완료","slides":[11,81]},{"id":"S0-3","cat":0,"q":"개선 방향성 — 3단계 확장 로드맵은?","a":"**아키텍처 불변 원칙**: 민원 원본 DB는 외부 IP 없는 온프렘 격리망(`data-net`)에 고정하고, 퍼블릭 클라우드로는 **무상태 웹 워크로드와 쿠버네티스 연산 계층만** 확장합니다.\n- **1단계 (단기 · 즉시 적용)** — 목표: **KT Cloud API On-Demand 하이브리드 워커 자동화** / 구체적 실행 방안: Prometheus/HPA 부하 임계치 도달 시 KT Cloud API로 `ktk8s-w1` → `ktk8s-w2` 순차 기동 → WG(`10.200.0.5/.6`) 연결 및 `k3s-agent` 자동 조인 → 부하 해소 시 `drain` & 중지 / 기대 효과: 평시 클라우드 비용 최소화 + 트래픽 급증 시 9.9ms 대역 탄력 확장\n- **2단계 (중기 · 표준 k8s 달성)** — 목표: **KT Cloud 기반 표준 `k8s(kubeadm)` 멀티클러스터** / 구체적 실행 방안: `k3s` 마스터에 `kubeadm` 워커 혼용은 불가하므로, 자원 여유가 있는 `ktk8s-w1`(마스터, 2c/4G) + `ktk8s-w2`(워커, 2c/4G)에 **표준 `k8s(kubeadm + Calico + CSI)`** 구축 후 KT Edge Nginx upstream + Argo CD 멀티클러스터 연동 / 기대 효과: 온프렘 30GB 한계 우회 + 기존 표준 K8s 매니페스트 99% 재사용 (Ingress annotation·StorageClass만 교체)\n- **3단계 (장기 · 엔터프라이즈 전환)** — 목표: **온프렘 물리 자원 증설 시 표준 `k8s` 전면 통합** / 구체적 실행 방안: AWS DR로 트래픽 임시 절체(L3 무중단) → 온프렘 `kubeadm` 멀티 마스터(`etcd` 3중화) + **OpenStack Cinder CSI / Octavia Cloud Provider** 정식 연동 / 기대 효과: 완전한 프로덕션 HA + OpenStack 네이티브 스토리지·LB 통합","slides":[82,83,84]},{"id":"S0-4","cat":0,"q":"슬라이드마다 수치가 다르다는 지적 (15분↔60초, 40%↔달성, RPO 0) — 통일 방어 포인트","a":"1. **초기 기획(S04~S05) vs 최종 실측(S06·S19·S43·S80)**: 초기 기준선은 `Pilot-Light / RTO 15분 / WG 2분 단절`이었으나, 구축 과정에서 관제 독립성(AWS 별도 VPC)과 복구 속도 극대화를 위해 **Warm-Standby(1파드 상시 대기) · 25초 감지 · 1분 이내 E2E 복구**로 고도화했습니다.\n2. **월간 누적 통계(S44) vs 최종 안정화 실측(S80)**: S44(L2 성공률 40% 등)는 11월 전체 개발·시행착오(3분기 안전 가드 적용 전) 누적치이고, S80(전 계층 1분 이내 달성)은 최종 안정화(v0.5) 이후 공인 URL 기준 실측 KPI입니다.\n3. **RPO 0건 표현**: 시연 및 Failback 테스트 전 과정에서 **실측 유실 0건**을 달성했으며, 비동기 GTID 복제의 이론적 한계(장애 직전 수 ms)는 평시 지연 0초 실시간 점검과 S3 Full/Binlog(15분) 이중 백업으로 보강했습니다.","slides":[5,15,49,76]},{"id":"Q1-1","cat":1,"q":"노트북 1대(30GB)에 VMware + OpenStack + 인스턴스까지 3계층 중첩을 한 이유는 무엇인가요?","a":"초기에는 팀원 노트북을 묶는 방안도 검토했으나 기기별 사양 편차와 3주 일정을 고려할 때 네트워크·전원 변수가 너무 컸습니다. 그래서 `s1` 호스트 1대(20 vCPU / 30GB)에 Ubuntu 26.04 + VMware + Packstack으로 **재현 가능한 멀티노드 OpenStack**을 구성했고, 물리 한계는 역할 고정(`compute1/3/4` 분리)과 `k3s` 경량화로 통제했습니다.","slides":[20]},{"id":"Q1-2","cat":1,"q":"노드 VM이 4대(controller + compute 3대)인데 인스턴스도 4대면 1:1 전담이 아니지 않나요?","a":"핵심 서비스 3종(`k8s-w1`, `k8s-cp1`, `db-01`)은 `compute1`, `compute3`, `compute4`에 1:1로 전담 배치했습니다. `wiki-01`은 1 vCPU / 1GB 경량 협업 위키로 11/27 이후 별도 `wiki-net`으로 망을 격리해 `compute4`에 보조 배치했습니다.","slides":[21]},{"id":"Q1-3","cat":1,"q":"30GB 호스트에서 어떻게 가용 메모리 26GiB를 확보했다는 건가요?","a":"11/23 메모리 증설 전(`controller` 8G, `compute` 4~6G) 시점에 `compute2`를 정지하고, VMware 동적 메모리 할당 기준 리눅스 `free -h`의 `available` 값을 실측한 수치입니다. 이후 11/27 안정화 과정에서 `controller` 14G, 각 `compute` 8G로 상향 조정했습니다.","slides":[21]},{"id":"Q1-4","cat":1,"q":"VMware `vmmon` 장애와 30초 watchdog은 어떤 역할을 하나요?","a":"호스트 커널 업데이트 이후 VMware 커널 모듈(`vmmon`)이 깨지면서 VM 전체가 중단될 위험이 있었습니다. 모듈을 재빌드해 복구했고, 호스트 재부팅이나 VM 비정상 종료 시 30초 주기로 상태를 점검해 자동 기동하는 watchdog을 붙여 L0 계층의 단일 장애 복구력을 확보했습니다.","slides":[21,25]},{"id":"Q2-1","cat":2,"q":"공인 IP와 포트포워딩이 없는데 외부 사용자가 온프렘으로 어떻게 들어오나요?","a":"사내 공유기(NAT) 뒤 환경이라 인바운드 개방이 불가능했습니다. 그래서 온프렘 `s1`이 공인 IP를 가진 **KT Cloud Edge(`14.63.212.190`)로 먼저 발신형 WireGuard 터널(`10.200.0.0/24`)**을 엽니다. 이후 `Cloudflare → KT Edge → WG → s1 VIP(10.10.1.100) → k8s-cp1:30080` 순으로 역방향 인입이 성립합니다.","slides":[18,22]},{"id":"Q2-2","cat":2,"q":"11/17 `530` 오류 이후 \"외부 경계와 내부 관제를 분리\"했다는 게 구체적으로 무슨 뜻인가요?","a":"`530` 오류를 실측해 보니 앱이나 OpenStack 문제가 아니라 `cloudflared` 터널 단절이 원인이었습니다. 대민 서비스 트래픽은 `Cloudflare → KT Edge → WireGuard` 경로로 두고, 내부 관제·관리용 터널(`cloudflared`)과 분리함으로써 **터널 장애가 대민 서비스와 내부 진단을 동시에 가리지 않도록** 구조를 나눴습니다.","slides":[22,25]},{"id":"Q2-3","cat":2,"q":"Slide 6에서는 \"Floating IP는 k8s-cp1에만\"이라고 했는데 Slide 3에는 `wiki-01`에도 `FIP .230`이 보입니다. 모순 아닌가요?","a":"정확한 지적입니다. **대민 서비스 영역(앱망 `figteam-net`)에서 Floating IP는 `k8s-cp1(.226)` 하나만** 두었고, **DB 격리망(`data-net`, `db-01`)은 SNAT OFF·FIP 없음**으로 외부 통신을 완전 차단했습니다. `wiki-01`의 `.230`은 공인 IP가 아니라 호스트 내부 `vmnet8(192.168.120.0/24)` 관리 대역의 접근용 FIP이며, 대민 앱망·DB망과는 OVN 라우터(`rt-wiki`)로 완전히 격리되어 있습니다. (※ 발표 슬라이드 문구도 \"앱망 FIP는 k8s-cp1에만 · DB망 외부 IP 없음\"으로 통일 예정)","slides":[22,18]},{"id":"Q2-4","cat":2,"q":"`db-01`은 외부 IP가 없는데 AWS DR은 어떻게 복제해 가나요?","a":"`db-01`(`10.10.2.10`)은 공인 IP·FIP가 없고 `rt-data` 라우터의 SNAT도 꺼 두었습니다. 대신 `s1` 정적 라우트와 WireGuard 사설 메쉬(`10.200.0.0/24`)를 경유하며, OpenStack 보안그룹 `sg-db`에서 **3306 포트를 앱망(`172.20.0.0/24`), `s1`, AWS DR(`10.200.0.4`) 딱 3곳에만 화이트리스트 허용**해 최소 권한으로 복제합니다.","slides":[22,23]},{"id":"Q3-1","cat":3,"q":"인스턴스 이름은 `k8s-cp1`, `k8s-w1`인데 왜 실제로는 `k3s`인가요?","a":"초기 설계 목표가 OpenStack 위 표준 `k8s(kubeadm)` 멀티노드여서 호스트명을 `k8s-*`로 잡았습니다. 하지만 노트북 1대(30GB) 위 3계층 중첩 환경에서 `etcd` 단독 오버헤드와 `swap off` 제약이 큰 표준 `kubeadm` 대신, **CNCF 인증 경량 배포판 `k3s`로 전환해 메모리 부담을 줄이면서도 표준 Kubernetes API와 매니페스트 호환성을 100% 유지**하는 쪽을 선택했습니다.","slides":[23,20]},{"id":"Q3-2","cat":3,"q":"`k3s`로 전환하면서 기능적 타협이나 한계는 없었나요?","a":"이번 프로젝트의 핵심 요구사항인 L1 파드 자가치유, HPA, Argo CD GitOps, NodePort 기반 멀티클라우드 연동은 표준 K8s API 그대로 문제없이 동작했습니다. 다만 엔터프라이즈 운영에 필요한 **멀티 마스터 `etcd` HA, OpenStack Cinder CSI 정식 연동, Calico/Cilium 기반 세밀한 NetworkPolicy**는 `k3s` 기본 구성의 한계로 인지하고 있으며, 중기 표준 `k8s` 전환 로드맵에 반영해 두었습니다.","slides":[23]},{"id":"Q3-3","cat":3,"q":"쓰기 DB를 `db-01`이 아니라 `k8s-cp1` 안의 MySQL 파드로 둔 이유는 무엇인가요?","a":"11/30 아키텍처 정리 시 앱 파드와의 쿠버네티스 내부 통신 경로를 단순화하고, 격리망의 `db-01`은 **`super_read_only` 기반 복제·S3 백업·AWS DR 쓰기 역백업 전용**으로 역할을 분리하기 위해서입니다. 쓰기 장애 영역과 영속 백업 영역을 분리해 원복(Failback) 기준점을 안전하게 보존했습니다.","slides":[23]},{"id":"Q3-4","cat":3,"q":"비동기 복제인데 Slide 3 그림에는 `RPO 0`이 적혀 있고 Slide 7에는 \"유실 0 단정 안 함\"이라고 되어 있습니다.","a":"비동기 GTID 복제는 이론상 장애 직전 수 밀리초 구간에서 트랜잭션 유실 가능성이 열려 있습니다. 그래서 **Slide 7 기준(\"이론적 유실 0을 단정하지 않고, 평시 GTID 지연 0초 상태를 실시간 직접 조회하며 `db-01` S3 binlog 백업으로 이중 보강한다\")이 최종 확정 입장**입니다. Slide 3의 `RPO 0` 표기는 목표치(Target)로 표현된 이전 캡처이며 문구를 정합화할 예정입니다.","slides":[23,18]},{"id":"Q3-5","cat":3,"q":"11/28 `compute4` 메모리가 98%까지 찬 원인과 `swap` 추가가 근본 해결인지?","a":"`compute4`에 `db-01`과 `wiki-01`이 함께 올라가며 페이지 캐시와 프로세스 점유가 겹쳐 잔여 메모리가 121MiB까지 떨어졌습니다. 당장 OOM을 막기 위해 `swap` 2GB 추가 및 캐시 정리로 63%까지 낮췄고, 근본 해결은 물리 자원 증설 또는 `wiki-01` 별도 분리 및 **표준 `k8s` 전환 시 `swap off` 기준에 맞춘 전용 메모리 할당**입니다.","slides":[23,25]},{"id":"Q4-1","cat":4,"q":"KT Cloud API로 리소스를 확보해 표준 `k8s`를 완성하려다 왜 끝까지 진행하지 못했나요?","a":"세 가지 현실적 제약 때문입니다.\n1. **배포판 호환성**: 이미 운영 중인 온프렘 `k3s` 마스터에 `kubeadm` 표준 워커를 혼용 조인할 수 없어, 표준 `k8s`를 만들려면 클러스터 전면 재구축 또는 KT Cloud 독립 마스터 구축이 필요했습니다.\n2. **일정·우선순위**: 3주 일정 내 팀 전체의 핵심 목표인 L1→L2→L3 자동복구·DR 통합 시연 안정화가 최우선 과제였습니다.\n3. **비용·역할 경계**: KT Cloud 인스턴스 상시 과금 방지(`Stopped` 유지) 및 파트 간 역할 경계를 고려해, **9.9ms 하이브리드 워커 조인 PoC 검증까지 마치고 상시화·표준 `k8s` 전환을 차기 로드맵으로 명확히 분리**했습니다.","slides":[26,25]},{"id":"Q4-2","cat":4,"q":"지금 KT Cloud에 `ktk8s-w2`를 추가해서 온프렘에 붙이면 표준 `k8s`가 되나요?","a":"아니요. 기존 온프렘 `k8s-cp1`(`k3s`)에 붙이면 `k3s-agent` 워커로 편입됩니다(11/23 `ktk8s-w1` 검증 방식과 동일). 표준 `k8s(kubeadm)`로 진행하려면 **자원 여유가 있는 KT Cloud의 `ktk8s-w1`(마스터, 2c/4G) + `ktk8s-w2`(워커, 2c/4G)로 독립된 표준 `k8s` 클러스터를 세우고**, KT Edge Nginx와 Argo CD로 온프렘 `k3s`와 멀티클러스터로 묶는 방안이 가장 현실적이고 안전합니다.","slides":[26]},{"id":"Q4-3","cat":4,"q":"나중에 표준 `k8s`로 전환하려면 앱이나 네트워크 구조를 다 뜯어고쳐야 하나요?","a":"아닙니다. `minwon-app`·`minwon-mysql`의 `Deployment`, `StatefulSet`, `Service`, `NodePort(30080/30306)`는 이미 표준 K8s 스펙이고, `s1` VIP·WireGuard·KT Edge 경로도 그대로 씁니다. k3s 내장 기능에 의존하는 **Ingress annotation(`traefik`)과 PVC `StorageClass`(`local-path` → Cinder CSI 등) 두 가지만 교체**하면 되며, 전환 중에는 **AWS DR로 트래픽을 잠시 절체**해 무중단 교체가 가능합니다.","slides":[26]},{"id":"Q4-4","cat":4,"q":"\"확장을 고려한 구성\"에서 실제로 검증 완료된 범위와 남은 과제를 구분해 주세요.","a":"- **검증 완료**: KT Cloud `node1`(`ktk8s-w1`, `10.200.0.5`)을 WireGuard로 연결해 **지연 9.9ms** 환경에서 워커 `Ready` 조인과 `minwon-app` 파드 분산 배치까지 실측 완료.\n- **남은 과제**: ① KT Cloud API 연동 On-Demand 자동 기동·조인 파이프라인 상시화, ② `ktk8s-w1`·`w2` 기반 표준 `k8s(kubeadm)` 멀티클러스터 확장.","slides":[26]},{"id":"Q5-1","cat":5,"q":"처음엔 MCP 서버로 공동 자산관리까지 하려다 뷰(읽기) 전용으로 축소한 이유는?","a":"남은 일정 안에 다수 AI 에이전트와 팀원이 실운영 서버(`s1`)에 직접 쓰기·실행 권한을 공유하면 오조작·충돌 위험이 컸습니다. 그래서 **공유 허브는 현황 동기화 + Discord 변경 알림 + 비밀값 평문 차단**에 집중하고, **설정 포털은 읽기·경고 확인 모드로 두고 `s1` 명령 실행은 제외**하는 안전한 경계를 선택했습니다.","slides":[10]},{"id":"Q5-2","cat":5,"q":"Obsidian 작업로그 149건·매뉴얼 42종이 프로젝트에 어떤 실질적 도움이 되었나요?","a":"3주 동안 인프라 설계가 3차례 이상 바뀌는 과정에서(5노드→4노드, MariaDB→파드 MySQL→db-01 분리 등) 모든 실측 명령과 장애 원인을 즉시 기록했습니다. 덕분에 오늘 발표의 수치(`26GiB`, `98%→63%`, `9.9ms`, `0초`)를 추측 없이 근거 기반으로 제시할 수 있었고, 팀원 및 AI 도구 간 컨텍스트 손실을 최소화했습니다.","slides":[10,25]},{"id":"Q6-1","cat":6,"q":"Slide 4~5에는 \"목표 전환 시간 15분 · Pilot-Light · 관제는 KT Cloud\"라고 되어 있는데, 뒤쪽 슬라이드(S06·S19·S43·S80)에는 \"60초 이내 · Warm-Standby · 관제는 AWS VPC\"라고 되어 있습니다. 왜 다른가요?","a":"Slide 4~5의 15분·Pilot-Light는 국정자원 화재 사례를 보고 잡은 **초기 기획 기준선(Baseline)**입니다. 실제 구현 과정에서 두 가지를 크게 고도화했습니다.\n1. **관제 분리 강화**: KT Edge가 트래픽 진입점이자 WG 허브이므로 관제까지 같이 두면 장애 범위가 겹칩니다. 그래서 감시·판단·오케스트레이터(`aws-ctl`)를 **AWS 별도 VPC**로 완전 분리했습니다.\n2. **복구 시간 단축**: `aws-dr`에 k3s 1파드와 MySQL Replica를 상시 대기(Warm-Standby)시키고 L3 감지를 25초로 최적화해, 초기 목표 15분에서 **최종 실측 35~45초(1분 이내)**까지 끌어올렸습니다.","slides":[5,15]},{"id":"Q6-2","cat":6,"q":"왜 단일 클라우드 멀티 AZ가 아니라 온프레미스 + KT Cloud + AWS 3-Cloud 하이브리드 구조를 선택했나요?","a":"공공 민원 서비스의 두 가지 현실 요구(**데이터 주권·비용 절감**과 **재해 시 외부 생존성**)를 동시에 풀기 위해서입니다. 평시 연산과 민원 원본 DB는 기존 온프레미스 OpenStack에 두고, KT Cloud는 초경량 보안 진입점(Edge·WAF·WG 허브)으로, AWS는 온프렘과 물리적으로 완전 격리된 관제·DR 사이트로 역할을 나눴습니다. 상시 Active-Active 퍼블릭 이중화 대비 운영비를 크게 줄이면서도 센터 전면 마비 시 1분 내 이어받을 수 있습니다.","slides":[4,13]},{"id":"Q6-3","cat":6,"q":"Slide 16~19에서 L1·L2·L3를 나눈 기준과, 왜 L3 감지(25초)를 L2(30초)보다 짧게 잡았나요?","a":"장애 크기에 맞지 않는 과잉 대응과 계층 간 충돌을 막기 위해서입니다.\n- **L1 (파드/설정 변조, 8~15초)**: K8s와 ArgoCD `selfHeal`이 내부 해결, 오케스트레이터는 관찰·기록만 수행.\n- **L2 (런타임 무응답, HTTP 실패 30초)**: 게이트웨이는 살아있으나 앱 응답이 없을 때 `l2_recover.yml` 실행.\n- **L3 (센터 전면 마비, HTTP+ICMP 동시 단절 25초)**: 센터 자체가 끊겼는데 L2가 먼저 실행되면 어차피 SSH 접속 실패로 30초 이상 낭비됩니다. 그래서 **L3 판정(25초)을 L2(30초)보다 5초 짧게 설정**해 L2 시도 없이 즉시 AWS DR로 직행하도록 설계했습니다.","slides":[6,69]},{"id":"Q6-4","cat":6,"q":"Slide 9 기술 스택에 MetalLB · Ingress-nginx · MySQL 8.0이 보이는데 실제 구현과 완전히 일치하나요?","a":"Slide 9는 프로젝트 초기 검토 및 영역별 대표 스택 요약이며, 최종 확정 구현은 **온프렘·DR 모두 `k3s` + NodePort(`30080`/`30306`) + Nginx 리버스 프록시 + MySQL 8.4 LTS(GTID)**로 경량화·최적화했습니다. 특히 30GB 단일 호스트 제약을 고려해 불필요한 LB 계층을 줄이고 `s1 VIP → NodePort 30080` 직결로 안정성을 확보했습니다.","slides":[9]},{"id":"Q7-1","cat":7,"q":"KT Edge에서 외부 `:443`과 WAF `:8081`을 왜 두 단계로 분리하고 `127.0.0.1:8081`로 숨겼나요?","a":"역할 분리와 우회 차단을 위해서입니다. 앞단 `edge-https.conf(:443)`에서는 TLS 종단, Cloudflare 외 직접 접근 차단(`$edge_trusted = 0 → return 444`), IP당 요청 제한(`burst=40`), 동시 연결 제한(`150`)을 담당합니다. 뒷단 `minwon.conf(127.0.0.1:8081)`는 루프백 전용으로 외부 노출을 원천 차단한 상태에서 ModSecurity OWASP CRS(`SecRuleEngine On`) 차단 모드 검사만 전담해, 공격자가 8081로 직접 접근하거나 WAF를 우회하는 경로를 막았습니다.","slides":[29]},{"id":"Q7-2","cat":7,"q":"`safe-switch.sh`로 트래픽을 전환하다가 중간에 설정 오류나 대상 서버 장애가 발생하면 어떻게 되나요?","a":"**6단계 Fail-Safe + 자동 롤백 구조**로 서비스 중단을 차단합니다.\n1. `[2/6] health_check \"$TARGET\" || exit 1`: 대상 서버가 살아있지 않으면 전환 자체를 시작하지 않습니다.\n2. `[3/6] nginx -t`: 문법 검사를 먼저 통과해야 합니다.\n3. `[4/6] cp -p` 백업 + `trap rollback ERR`: 임시 파일로 원자적 교체(`mv -f`) 후 `systemctl reload nginx`(무중단 반영)하고, `[6/6]` 사후 헬스체크까지 실패하면 `trap ERR`가 즉시 백업 설정을 복원하고 재적용합니다.","slides":[30,31]},{"id":"Q7-3","cat":7,"q":"DB 복제가 왜 `MySQL Pod → db-01 → AWS DR` 2단 체인 구조인가요? Pod에서 AWS DR로 바로 연결하지 않은 이유는?","a":"쓰기 워크로드와 백업·원격 복제 부하를 분리하고, DB 격리 정책을 유지하기 위해서입니다. 쓰기 Primary 파드는 앱 요청 처리에 집중하고, 격리망(`data-net`)의 `db-01`이 `log_replica_updates=1`과 `super_read_only=ON` 상태에서 **복제 중계 + Full/Binlog 백업 전담 허브** 역할을 맡습니다. 덕분에 원복(Failback) 기준점을 안전하게 보존하고 AWS DR에 쓰기 사고가 번지지 않도록 통제합니다.","slides":[33,34]},{"id":"Q7-4","cat":7,"q":"S3 백업 파일을 왜 `db-01`에서 바로 S3로 올리지 않고 AWS DR EC2를 거쳐 업로드했나요?","a":"보안 격리 원칙 때문입니다. `db-01`이 위치한 온프렘 DB 격리망(`data-net`)은 **SNAT OFF · 외부 인터넷 차단 상태**이므로, DB 서버에 AWS 접근 키나 인터넷 아웃바운드를 열어두지 않았습니다. 대신 `db-01`은 `mysqldump --single-transaction`(`.part` 임시→원자적 확정)과 15분 Binlog(`flock` 중복 방지 · 쓰기 중인 `ACTIVE` 제외 · `cmp -s` 일치 검증) 생성에만 집중하고, WireGuard 사설망을 통해 `rsync`로 AWS DR EC2에 넘긴 뒤 DR의 IAM 권한으로 S3(`--sse AES256` 암호화)에 업로드합니다.","slides":[37]},{"id":"Q7-5","cat":7,"q":"GTID 복제가 이미 있는데 굳이 매일 Full 백업 + 15분 Binlog S3 백업까지 이중으로 구축한 이유는?","a":"복제(Replication)는 가용성 기술이지 백업이 아니기 때문입니다. 운영자 실수로 `DELETE`/`DROP`을 실행하면 그 쿼리까지 복제본(AWS DR)에 즉시 전파되어 데이터가 함께 사라집니다. S3에 매일 02:30 Full 백업과 15분 단위 Binlog를 소산 보관(4일 연속 무누락 검증)해 두어야 **논리적 오삭제나 동시 장애 시 원하는 시점으로 복구(PITR)**할 수 있습니다.","slides":[35,36,38]},{"id":"Q8-1","cat":8,"q":"Slide 44에서 L2 자동복구 성공률이 40%(평균 52.6초)로 나오는데, Slide 80에서는 \"달성(45~48초)\"이라고 되어 있습니다. 왜 성공률이 40%였나요?","a":"두 표의 **집계 기간과 기준이 다릅니다.** Slide 44는 **11월 전체 개발·시행착오 기간의 누적 훈련 이력**입니다. 초기 L2 테스트 때 ① `replicas=0` 상태에서 `rollout restart`가 실패하던 문제(PR #34로 3분기 안전 가드 도입 전), ② L2 복구 중 ArgoCD `selfHeal`과 충돌하던 초기 실패 건들이 모두 분모에 포함되어 40%로 집계된 것입니다. 이 실패 데이터를 기반으로 플레이북과 가드를 개선했고, **최종 안정화 버전(v0.5) 기준 E2E 실측 결과인 Slide 80에서는 전 시나리오 45~48초(60초 이내)로 안정 통과**했습니다.","slides":[49,76]},{"id":"Q8-2","cat":8,"q":"Slide 44의 L3 평균 시간(24.4초)과 Slide 80의 L3 실측(35~45초)이 다른 이유는 무엇인가요?","a":"**측정 구간(MTTR vs E2E RTO)의 차이**입니다. Slide 44의 24.4초는 Alertmanager 경보를 수신한 시점부터 오케스트레이터가 `promote_db`와 `switch_edge`를 완료하기까지의 **복구 조치 시간(MTTR)** 중심 수치이고, Slide 80의 35~45초는 장애 주입 직후 **감지 대기 시간(MTTD 25초) + 전환 조치 시간(MTTR ~15초)을 모두 합산한 사용자 체감 E2E RTO**입니다.","slides":[49,76]},{"id":"Q8-3","cat":8,"q":"관제 서버(`aws-ctl`)는 보안과 생존성을 어떻게 보장했나요?","a":"서비스가 도는 온프렘과 물리적·네트워크적으로 완전히 떨어진 **AWS 별도 VPC(`fig-ctl-vpc`)**에 배치해 온프렘 전면 정전·화재 시에도 100% 살아남습니다. 또한 보안그룹 **인바운드 포트 0개(No Inbound SG)**로 외부 노출을 원천 차단하고, 관리 접속은 **AWS SSM Session Manager 전용**으로만 허용하며, Prometheus·Ansible 통신은 모두 WireGuard 사설망(`10.200.0.3`)으로만 수행합니다.","slides":[40]},{"id":"Q8-4","cat":8,"q":"서버 내부 메트릭만 보지 않고 Blackbox Exporter를 핵심 판정 신호로 쓴 이유는?","a":"프로세스나 파드가 `Running`으로 떠 있어도 실제로 민원인이 접속하면 502/503이 나는 경우(런타임 교착, DB 끊김, 프록시 오류)가 많기 때문입니다. Blackbox가 **실제 민원인과 동일한 외부 경로(HTTPS)**로 `/healthz`를 호출하고, 동시에 온프렘 게이트웨이(`10.200.0.2`) ICMP를 함께 감시함으로써 **서버 관점이 아닌 사용자 관점의 정확한 L2/L3 판정**을 구현했습니다.","slides":[41]},{"id":"Q8-5","cat":8,"q":"Grafana 대시보드를 \"관제센터용\"과 \"운영센터용\"으로 굳이 분리한 이유는 무엇인가요?","a":"현업에서 보는 목적과 의사결정 속도가 완전히 다르기 때문입니다.\n- **관제센터 대시보드**: 장애 발생 즉시 5초 내에 \"지금 정상인가, L1/L2/L3 중 어느 단계가 진행 중인가, 판단 신호(HTTP/ICMP)가 어떤 상태인가\"를 보는 **실시간 대응 화면**입니다.\n- **운영센터 대시보드**: 일/월 단위 SLA 가용성, Error-rate SLI, 레벨별 평균 복구 시간·성공률을 집계해 **월간 운영 결과 보고서(Slide 51~54)와 개선 과제 도출**에 활용하는 관리 화면입니다.","slides":[42]},{"id":"Q9-1","cat":9,"q":"Terraform State를 S3 + 암호화 + `use_lockfile`로 구성한 이유와, ARM 대신 x86 Rocky 8을 선택한 이유는?","a":"팀 프로젝트에서 여러 명이 로컬 `tfstate`로 작업하면 인프라 상태가 꼬이고 동시 `apply` 시 리소스가 파괴될 위험이 있습니다. S3 원격 State(암호화·버전관리)와 `use_lockfile` 잠금, 팀 전용 프로필(`fig`)·패스키 MFA로 안전한 협업 IaC 환경을 구축했습니다. 또한 AWS DR 인스턴스는 초기 ARM 검토 시 커널에서 WireGuard 모듈(`kmod-wireguard`) 지원 이슈가 발생해, ELRepo 공식 지원이 검증된 **x86_64 Rocky 8(`t3.small`, gp3 EBS 암호화, IMDSv2 강제)**로 전환해 `failed=0` 멱등 배포를 확보했습니다.","slides":[53]},{"id":"Q9-2","cat":9,"q":"Ansible `wireguard` Role에서 개인키 보안과 멱등성(Idempotency)은 어떻게 보장했나요?","a":"WireGuard 개인키는 Git 저장소에 절대 커밋하지 않습니다. Ansible Role이 대상 서버에 키 파일이 없을 때만 서버 내부에서 직접 생성하고, 이미 존재하면 덮어쓰지 않도록 작성했습니다. 덕분에 개인키가 서버 밖으로 유출되지 않으면서 몇 번을 재실행해도 동일한 상태(`failed=0`, ping 손실 `0%`)를 유지합니다.","slides":[55,54]},{"id":"Q9-3","cat":9,"q":"CI 파이프라인에서 Trivy 취약점 스캔(`CRITICAL · HIGH`) 시 빌드를 차단(Fail)하지 않고 경고만 남긴 이유는?","a":"3주 프로젝트 중 긴급 장애 패치·DR 통합 테스트가 빈번한 상황에서 베이스 이미지 OS 패치 지연으로 배포 파이프라인 전체가 멈추는 병목을 막기 위해, **현 단계에서는 가시성 확보(경고·리포트 출력) 모드**로 운영했습니다. 상용 운영 전환 시에는 `exit-code: 1`과 예외 정책(`.trivyignore`)을 결합해 치명적 취약점의 자동 배포를 차단(Gate)하는 구조로 즉시 강화할 수 있습니다.","slides":[58,57]},{"id":"Q9-4","cat":9,"q":"왜 온프렘은 Argo CD인데 AWS DR은 1분 `cron`(`kubectl apply -k`)으로 배포 방식을 이원화했고, Harbor 대신 GHCR을 썼나요?","a":"**자원 제약에 맞춘 현실적 트레이드오프**입니다.\n- **DR 배포**: `aws-dr`가 `t3.small`(2GB RAM) 단일 서버에서 k3s + MySQL Replica + 앱 파드를 함께 돌리므로, 메모리를 크게 점유하는 Argo CD 대신 경량 **1분 Cron Git sync**로 동일 `sha-7자리` 이미지 동기화(3~4분 내 양 사이트 반영)를 구현했습니다.\n- **저장소**: 온프렘 30GB 한계로 사설 Harbor를 올리지 않고 GHCR 직접 pull을 선택했습니다.\n- **개선 방향(Slide 66)**: 자원 확보 시 온프렘 Harbor 구축 및 AWS 중앙 Argo CD(Hub-Spoke)로 GitOps를 완전 일원화할 계획입니다.","slides":[61,63]},{"id":"Q9-5","cat":9,"q":"CI에서 봇이 `deploy/` 파일의 `sha` 태그를 자동 커밋하면 GitHub Actions가 무한 루프를 돌지 않나요?","a":"두 가지 안전장치로 차단했습니다. 첫째, 봇 커밋 메시지에 **`[skip ci]`**를 포함해 Actions 재트리거를 원천 방지했고, 둘째, `minwon-app-image.yml` 워크플로가 `apps/minwon-app/**` 경로 변경 시에만 이미지 빌드를 수행하도록 경로 필터를 분리했습니다. 덕분에 빌드(1분 3초) → `sha` 갱신(7초) → 양 사이트 반영(총 3~4분)이 깔끔하게 이어지며, 장애 시 이전 `sha` 커밋으로 되돌리기만 하면 재빌드 0회로 즉시 롤백됩니다.","slides":[60,58]},{"id":"Q10-1","cat":10,"q":"장애 전환 시 Cloudflare DNS 레코드만 AWS IP로 바꾸면 되는데, 왜 KT Cloud Edge 단일 진입점(`14.63.212.190`)을 뒀나요?","a":"**DNS TTL 캐싱 지연 제거와 3각 WireGuard 허브 통합** 때문입니다. DNS 레코드 변경 방식은 클라이언트·ISP 캐시 TTL 때문에 전환이 수십 초~수 분 들쭉날쭉합니다. 반면 KT Edge를 단일 공인 진입점으로 두고 내부 Nginx upstream만 `reload`하면 **DNS 변경 없이 0초 지연으로 즉시 AWS DR로 절체**됩니다. 동시에 공인 IP가 없는 온프렘과 AWS 관제/DR을 묶는 WireGuard 허브(`10.200.0.1`) 역할도 수행합니다.","slides":[66]},{"id":"Q10-2","cat":10,"q":"`l2_recover.yml`의 \"3분기 상태 기반 안전 가드\"는 왜 도입했고, 기존 방식과 무엇이 다른가요?","a":"초기에는 L2 장애가 뜨면 무조건 `kubectl rollout restart`를 실행했습니다. 그랬더니 ① `replicas=0`일 때 재기동할 파드가 없어 실패하거나, ② 정상 파드가 1개라도 살아있어 L1이 복구 중인데 전체를 재기동해 오히려 추가 다운타임을 만드는 문제가 생겼습니다. 그래서 현재 상태에 따라 **① `replicas < 2` → 스케일 복원만 / ② `replicas >= 2 & ready == 0` → 제한적 `rollout restart` / ③ `ready >= 1` → 스킵(K8s 위임)** 3분기로 나눠 L1 충돌과 불필요한 재기동을 완전히 제거했습니다.","slides":[70]},{"id":"Q10-3","cat":10,"q":"L3 DR 전환(Failover)은 완전 자동인데, 평시 원복(Failback)은 왜 사람 승인(`POST /failback`) 방식으로 설계했나요?","a":"자동 Failback은 온프렘이 간헐적으로 붙었다 끊어지는 **플래핑(Flapping) 상황에서 무한 절체와 데이터 Split-Brain을 유발할 위험**이 매우 큽니다. 따라서 장애 시 고객 보호(Failover)는 1분 내 무인 자동 전환하되, 평시 복귀(Failback)는 운영자가 온프렘 하드웨어·네트워크 정상화를 최종 확인한 뒤 승인 버튼을 누르면 **`failback_db.yml`(AWS 잠금·역동기화·복제 재연결) → `switch_edge.yml` → 3연속 정상 검증**이 자동으로 실행되도록 안전하게 설계했습니다.","slides":[71]},{"id":"Q10-4","cat":10,"q":"Slide 73 트러블슈팅의 \"AWS DR(K3s 파드) → 온프렘 역동기화 및 MySQL 1290 오류\"는 어떻게 해결했나요?","a":"두 가지 실전 이슈를 겪고 해결했습니다. 첫째, AWS DR의 MySQL이 호스트 데몬이 아니라 K3s 파드 내부에 있어 일반 SSH/3306 역복제가 실패했는데, `kubectl exec` 기반 3-Play(DR 쓰기 잠금·증분 추출 → 온프렘 `REPLACE INTO` 반영·스냅샷 → Replica 재연결 검증)로 파이프라인을 통합해 해결했습니다. 둘째, 온프렘 DB 포트가 닫힌 상태에서 Failback을 돌려 AWS가 먼저 `read_only`로 잠긴(`MySQL 1290`) 사고 이후, **사전 점검(`failback-precheck.sh`)으로 온프렘 DB 접속 가능 여부를 먼저 검증한 뒤 잠금**하도록 보강했습니다.","slides":[71,74]},{"id":"Q10-5","cat":10,"q":"시연·측정 콘솔(`demo_console.py v0.5`)에서 499 가짜 장애와 크롬 지연 문제는 어떻게 규명하고 해결했나요?","a":"구간별 격리 측정으로 원인을 정확히 분리했습니다. 온프렘과 WAF 응답은 `0.04초`로 정상이었는데, 0.5초마다 새 TLS 핸드셰이크를 맺다 보니 Cloudflare 구간에서 2.6~5.2초 지연 및 499 오탐이 발생했습니다. 이를 **`HTTPSConnection` Keep-Alive 재사용**으로 에러 0건까지 안정화했고, 파이썬(195ms)은 정상인데 크롬만 느린 현상은 **Cloudflare HTTP/3(QUIC) 충돌**로 규명해 해결했습니다. 또한 `req_ts`와 `resp_ts`를 고정하고 평시 3연속 실패 vs 시연 활성 시 1회 즉시 계측으로 오탐과 오차를 모두 없앴습니다.","slides":[74,72]},{"id":"Q10-6","cat":10,"q":"`minwon-app`에서 Liveness Probe(`/healthz?live=1`)와 Readiness Probe(`/healthz`)를 왜 이원화했나요?","a":"K8s의 L1 자가치유와 외부 오케스트레이터의 L2 복구 시나리오를 명확히 분리 검증하기 위해서입니다. Liveness는 프로세스 생존만 확인하고, Readiness는 실제 DB `SELECT 1`과 `/tmp/chaos_unready` 플래그까지 검사합니다. 덕분에 L2 훈련 시 **파드가 죽지 않고 `Running`이지만 `READY 0/2`(503 반환)**인 실제 런타임 교착 상태를 재현해, K8s L1이 해결 못 하는 장애를 오케스트레이터 L2가 45~48초 만에 복구하는 과정을 정확히 실증할 수 있었습니다.","slides":[77]},{"id":"Q11-1","cat":11,"q":"[가장 날카로운 질문] KT Cloud Edge가 진입점이자 WireGuard 허브인데, KT Edge 자체가 죽으면 전체가 마비(SPOF)되지 않나요?","a":"맞습니다. 현재 아키텍처의 가장 명확한 단일 장애점(SPOF)이며, Slide 87 추후 개선사항 2순위로 정직하게 명시했습니다. 1인당 자원·비용 한계상 단일 노드로 구축했으나, 상용 확장 시에는 **① KT Edge 2대 이중화 + Floating IP/로드밸런서(또는 Keepalived) + WG 허브 이중화**, **② KT 리전 자체 장애 시에는 Cloudflare Load Balancing(Health Check 기반 Origin Failover)이 AWS DR로 직접 라우팅**하도록 2중 안전망을 얹는 구조로 확장할 수 있습니다.","slides":[82,83]},{"id":"Q11-2","cat":11,"q":"네트워크 일시 단절 시 온프렘이 사실 살아있는데 AWS DR이 Primary로 승격되는 Split-Brain(양쪽 동시 쓰기) 위험은 없나요?","a":"두 겹의 방어(Fencing)로 차단합니다. 첫째, 모든 대민 트래픽이 단일 관문인 **KT Edge**를 통과하므로, L3 전환 시 KT Edge가 온프렘 업스트림을 끊고 AWS DR로만 트래픽을 보내 **신규 사용자 쓰기가 양쪽으로 갈라지지 않습니다.** 둘째, `check-fencing.sh` 사전 검증과 25초 연속 HTTP+ICMP 동시 단절 조건으로 일시적 패킷 손실에 의한 오전환을 막고, 원복 시에도 `failback_db.yml`이 AWS DR을 먼저 읽기 전용으로 잠근 뒤 GTID 정합성을 맞춥니다.","slides":[71,82]},{"id":"Q11-3","cat":11,"q":"\"비용 절감\"을 기대효과로 들었는데, 실제 3-Cloud 운영 비용은 어느 정도이며 Active-Active 대비 얼마나 유리한가요?","a":"상시 Active-Active 이중화는 퍼블릭 클라우드에 온프렘과 동급의 멀티노드 K8s·RDS·NAT GW·LB를 24시간 띄워야 합니다. 반면 민원불패는 **KT Edge(1vCPU/2GB 1대) + AWS 관제/DR(`t3.small` 경량 각 1대, NAT GW 제거) + S3 백업(소량 텍스트/덤프)**만 최소 유지하고, 대규모 트래픽 버스팅용 워커(`ktk8s-w1`/`w2`)는 평시 `Stopped`로 두어 **평시 클라우드 고정비를 최소화하면서도 1분 이내 DR 전환**을 확보한 비용 효율 구조입니다.","slides":[16]},{"id":"Q11-4","cat":11,"q":"자체 평가 9.2/10을 주셨는데, 실무 적용 가능성을 8점으로 낮춘 이유와 가장 먼저 보완할 1가지는?","a":"실무 투입 전 반드시 검증해야 할 **① 대규모 동시 접속 부하 테스트, ② 복합 장애(네트워크+DB+앱 동시) 판단 교차검증, ③ KT Edge·WG 허브 이중화(SPOF 제거)**가 3주 일정과 단일 호스트 제약상 충분히 검증되지 못해 객관적으로 8점을 매겼습니다. 가장 먼저 보완할 1순위는 **KT Edge·WireGuard 허브 이중화 및 오케스트레이터 복합 장애 교차 판정 고도화**입니다.","slides":[81]},{"id":"Q11-5","cat":11,"q":"5명이 서로 다른 클라우드와 영역을 맡았는데, 통합 과정에서 가장 큰 충돌은 무엇이었고 어떻게 해결했나요?","a":"두 가지가 가장 컸습니다. 첫째, **네트워크·라벨·포트 규격 불일치**였는데, `contracts/C1~C6` 인터페이스 계약을 명문화하고 **GitHub Actions CI(`contracts-labels.yml`)가 PR마다 자동 검사**하도록 강제해 원천 차단했습니다. 둘째, **온프렘·KT·AWS 간 역할 그레이존과 현황 파악 지연**이었는데, 자체 협업 허브(`figteam.ktci5.kr/api/ai/hub`)·설정 포털·Discord 자동 알림·Obsidian 작업로그(149건)로 모든 팀원과 AI 도구가 같은 실측 상태를 보고 협업해 해결했습니다.","slides":[10,86]}]}</script>
+<!--QA_BANK_END-->
 <script>
 // URL 파라미터 확인 (ZEP 수신 전용 모드 체크)
 const urlParams = new URLSearchParams(window.location.search);
@@ -5115,6 +5240,8 @@ window.addEventListener('keydown', (e) => {
     prevSlide();
   } else if (e.key === 's' || e.key === 'S') {
     if (!isGuestCastMode) toggleScriptPane();
+  } else if (e.key === 'q' || e.key === 'Q') {
+    if (!isGuestCastMode) toggleQaMode();
   } else if (e.key === 'h' || e.key === 'H') {
     toggleZepMode();
   } else if (e.key === 'f' || e.key === 'F') {
@@ -6017,6 +6144,9 @@ function connectPptSse() {
   try {
     if (pptEventSource) pptEventSource.close();
     pptEventSource = new EventSource('/api/ppt/events');
+    pptEventSource.addEventListener('qa', (ev) => {
+      try { qaApplyShared(JSON.parse(ev.data)); } catch (e) {}
+    });
     pptEventSource.addEventListener('sync', (ev) => {
       try {
         const d = JSON.parse(ev.data);
@@ -6328,6 +6458,7 @@ function toggleScriptPane(forceState) {
     btn.style.borderColor = scriptPaneOpen ? '#38bdf8' : '#334155';
     btn.style.color = scriptPaneOpen ? '#e0f2fe' : '#94a3b8';
   }
+  if (typeof qaSyncButtons === 'function') qaSyncButtons();
   setTimeout(fitSlideFrameBox, 20);
 }
 
@@ -6576,6 +6707,7 @@ function jumpToPartSlide(slideNo) {
 function renderScriptPane(idx, keepScroll = false) {
   if (isGuestCastMode) return;
   const sNo = Number(idx || currentSlide || 1);
+  if (qaMode) qaOnSlide(sNo);
   const tagEl = document.getElementById('script-slide-tag');
   if (tagEl) tagEl.textContent = `${sNo} / ${totalSlides}`;
 
@@ -7240,9 +7372,534 @@ function initYtController() {
   setInterval(updateYtControllerUi, 350);
 }
 
+// =====================================================================
+// Q&A 모드 — 스크립트 패널의 두 번째 탭
+//  · 질문 은행: 노션 '최종 발표 질문 대비' → ppt/qa_build.py 가 #qa-bank 에 주입 (질문마다 현재 덱 슬라이드 매핑)
+//  · 보기: 📍 현재 장(슬라이드를 따라감) / 🗂 카테고리 / 📄 페이지 · 검색은 질문+답변 전체
+//  · 실시간 공유: 팀원별 메모(입력 즉시 SSE 'qa' 이벤트로 전원 반영) · 📌 지금 질문(한 명이 띄우면 전원 상단 고정)
+// =====================================================================
+const QA_TEAM = ['이근규', '정다운', '최진태', '백승호', '정혜빈'];
+let qaBank = null;
+let qaById = {};
+let qaCatById = {};
+let qaMode = false;
+let qaView = localStorage.getItem('figteam_ppt_qa_view') || 'here';
+let qaCat = localStorage.getItem('figteam_ppt_qa_cat') || 'all';
+let qaQuery = '';
+let qaOpenState = {};
+let qaRenderedSlide = 0;
+let qaShared = { rev: -1, pads: {}, focus: { id: '', by: '', at: 0 } };
+let qaName = localStorage.getItem('figteam_ppt_qa_name') || myName || '';
+let qaNamePicking = false;
+let qaPadTimer = null;
+let qaPadLastSend = 0;
+let qaPadSentText = null;
+let qaSeenFocusAt = 0;
+let qaMemoCollapsed = localStorage.getItem('figteam_ppt_qa_memo') === '0';
+let qaFocusFolded = localStorage.getItem('figteam_ppt_qa_focus_fold') === '1';
+
+function qaLoadBank() {
+  if (qaBank) return qaBank;
+  try {
+    qaBank = JSON.parse(document.getElementById('qa-bank').textContent || '{}');
+  } catch (e) { qaBank = null; }
+  if (!qaBank || !Array.isArray(qaBank.items)) qaBank = { cats: [], items: [] };
+  qaById = {};
+  qaCatById = {};
+  qaBank.items.forEach((it, i) => { it._i = i; qaById[it.id] = it; });
+  qaBank.cats.forEach(c => { qaCatById[String(c.id)] = c; });
+  return qaBank;
+}
+
+function qaEsc(s) {
+  return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+function qaTerms() {
+  return qaQuery.trim().toLowerCase().split(/\s+/).filter(Boolean);
+}
+
+// 인라인: `코드` · **굵게** · 검색어 하이라이트
+function qaInline(raw) {
+  let h = qaEsc(raw);
+  h = h.replace(/`([^`]+)`/g, '<code>$1</code>');
+  h = h.replace(/\*\*([^*]+?)\*\*/g, '<b>$1</b>');
+  h = h.replace(/\*\*/g, '');
+  const terms = qaTerms();
+  if (terms.length) {
+    const re = new RegExp('(' + terms.map(t => qaEsc(t).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') + ')(?![^<]*>)', 'gi');
+    h = h.replace(re, '<mark>$1</mark>');
+  }
+  return h;
+}
+
+function qaFormat(text) {
+  const lines = String(text || '').split('\n');
+  let out = '', list = '';
+  const close = () => { if (list) { out += `</${list}>`; list = ''; } };
+  lines.forEach(ln => {
+    const t = ln.trim();
+    if (!t) { close(); return; }
+    let m;
+    if ((m = t.match(/^\d+\.\s+(.*)$/))) {
+      if (list !== 'ol') { close(); out += '<ol>'; list = 'ol'; }
+      out += `<li>${qaInline(m[1])}</li>`;
+    } else if ((m = t.match(/^[-•]\s+(.*)$/))) {
+      if (list !== 'ul') { close(); out += '<ul>'; list = 'ul'; }
+      out += `<li>${qaInline(m[1])}</li>`;
+    } else {
+      close();
+      out += `<p>${qaInline(t)}</p>`;
+    }
+  });
+  close();
+  return out;
+}
+
+function qaSlideTitle(n) {
+  const it = (typeof scriptMap === 'object' && scriptMap) ? scriptMap[String(n)] : null;
+  return { title: (it && it.title) || '', speaker: (it && it.speaker) || '' };
+}
+
+function qaPages(it) {
+  return (it.slides || []).map(n =>
+    `<span class="qa-pg${Number(n) === Number(currentSlide) ? ' cur' : ''}" onclick="event.stopPropagation(); qaGotoPage(${Number(n)})" title="p.${n} ${qaEsc(qaSlideTitle(n).title)} — 클릭: 이 슬라이드로 이동">p.${Number(n)}</span>`
+  ).join('');
+}
+
+function qaItemHtml(it, defaultOpen) {
+  const open = (it.id in qaOpenState) ? qaOpenState[it.id] : (defaultOpen || qaTerms().length > 0);
+  const pinned = qaShared.focus && qaShared.focus.id === it.id;
+  const cat = qaCatById[String(it.cat)] || {};
+  return `<div class="qa-item${open ? ' open' : ''}${pinned ? ' pinned' : ''}" data-qa="${qaEsc(it.id)}">
+    <div class="qa-q" onclick="qaToggle('${qaEsc(it.id)}')"><span class="qa-id">${qaEsc(it.id.replace(/^S0-/, '공통'))}</span><span>${qaInline(it.q)}</span><span class="caret">▸</span></div>
+    <div class="qa-body">
+      <div class="qa-meta">${qaPages(it)}<span>· ${qaEsc(cat.label || '')}${cat.who ? ' · ' + qaEsc(cat.who) : ''}</span><span class="grow"></span>
+        <button type="button" class="qa-pin${pinned ? ' on' : ''}" onclick="qaPin('${qaEsc(it.id)}')" title="팀원 전원 화면 상단에 이 질문을 띄웁니다 (다시 누르면 해제)">${pinned ? '📌 띄움 해제' : '📌 지금 질문'}</button></div>
+      <div class="qa-a">${qaFormat(it.a)}</div>
+    </div>
+  </div>`;
+}
+
+function qaMatches(it) {
+  const terms = qaTerms();
+  if (!terms.length) return true;
+  const hay = (it.id + ' ' + it.q + ' ' + it.a + ' ' + (it.slides || []).map(n => 'p' + n).join(' ')).toLowerCase();
+  return terms.every(t => hay.includes(t));
+}
+
+function qaCatFilter(it) {
+  return qaCat === 'all' || String(it.cat) === String(qaCat);
+}
+
+// 현재 장에 직접 매핑된 질문 → 없으면 같은 파트에서 가까운 장 질문
+function qaForSlide(n) {
+  const items = qaBank.items;
+  const direct = items.filter(it => (it.slides || []).includes(n));
+  if (direct.length) return { direct, near: [] };
+  const cat = qaBank.cats.find(c => c.id !== 0 && (c.slides || []).includes(n));
+  let pool = cat ? items.filter(it => it.cat === cat.id) : items;
+  const dist = it => Math.min(...(it.slides || [999]).map(s => Math.abs(s - n)));
+  pool = pool.slice().sort((a, b) => dist(a) - dist(b) || a._i - b._i).slice(0, 4);
+  return { direct: [], near: pool };
+}
+
+function qaGroupHead(label, extra, isCur) {
+  return `<div class="qa-group${isCur ? ' current' : ''}"><div class="qa-group-head">${label}<span class="grow">${extra || ''}</span></div>`;
+}
+
+function renderQaList(scrollToCurrent) {
+  const list = document.getElementById('qa-list');
+  if (!list) return;
+  const bank = qaLoadBank();
+  const n = Number(currentSlide) || 1;
+  let html = '';
+  if (!bank.items.length) {
+    list.innerHTML = '<div class="qa-empty">질문 은행이 비어 있습니다. <code>python3 ppt/qa_build.py</code> 로 노션 내용을 주입하세요.</div>';
+    return;
+  }
+  const terms = qaTerms();
+  if (terms.length) {
+    const hits = bank.items.filter(it => qaMatches(it) && qaCatFilter(it));
+    html += `<div class="qa-note">🔍 “${qaEsc(qaQuery.trim())}” 검색 결과 ${hits.length}건${qaCat !== 'all' ? ' · ' + qaEsc((qaCatById[qaCat] || {}).label || '') + ' 안에서' : ''}</div>`;
+    html += hits.map(it => qaItemHtml(it, true)).join('') || '<div class="qa-empty">일치하는 질문이 없습니다. 단어를 줄여 보세요.</div>';
+  } else if (qaView === 'here') {
+    const { direct, near } = qaForSlide(n);
+    const st = qaSlideTitle(n);
+    html += qaGroupHead(`📍 p.${n}`, `${qaEsc(st.title)} ${st.speaker ? '<span class="who">· ' + qaEsc(st.speaker) + '</span>' : ''}`, true);
+    if (direct.length) {
+      html += direct.map(it => qaItemHtml(it, true)).join('');
+    } else {
+      html += `<div class="qa-note">이 장에 바로 연결된 질문은 없습니다 — 같은 파트에서 가까운 질문 ${near.length}개</div>`;
+      html += near.map(it => qaItemHtml(it, false)).join('');
+    }
+    html += '</div>';
+  } else if (qaView === 'cat') {
+    const cats = qaCat === 'all' ? bank.cats : bank.cats.filter(c => String(c.id) === String(qaCat));
+    cats.forEach(c => {
+      const its = bank.items.filter(it => it.cat === c.id);
+      if (!its.length) return;
+      const isCur = (c.slides || []).includes(n);
+      html += qaGroupHead(`🗂 ${qaEsc(c.label)}`, `<span class="who">${qaEsc(c.who || '')}</span> · ${its.length}문항`, isCur);
+      html += its.map(it => qaItemHtml(it, false)).join('') + '</div>';
+    });
+  } else {
+    const byPage = {};
+    bank.items.filter(qaCatFilter).forEach(it => {
+      const p = Number((it.slides || [0])[0]);
+      (byPage[p] = byPage[p] || []).push(it);
+    });
+    Object.keys(byPage).map(Number).sort((a, b) => a - b).forEach(p => {
+      const st = qaSlideTitle(p);
+      const refs = bank.items.filter(it => qaCatFilter(it) && (it.slides || []).slice(1).includes(p) && !byPage[p].includes(it));
+      html += qaGroupHead(`<span class="qa-pg${p === n ? ' cur' : ''}" onclick="qaGotoPage(${p})" title="이 슬라이드로 이동">p.${p}</span>`,
+        `${qaEsc(st.title)} ${st.speaker ? '<span class="who">· ' + qaEsc(st.speaker) + '</span>' : ''}`, p === n);
+      html += byPage[p].map(it => qaItemHtml(it, false)).join('');
+      if (refs.length) html += `<div class="qa-note">↳ 함께 보는 질문: ${refs.map(it => `<a href="#" onclick="qaJump('${qaEsc(it.id)}');return false;" style="color:#a5b4fc;">${qaEsc(it.id)}</a>`).join(' · ')}</div>`;
+      html += '</div>';
+    });
+  }
+  const keep = list.scrollTop;
+  list.innerHTML = html;
+  if (scrollToCurrent) {
+    const cur = list.querySelector('.qa-group.current');
+    list.scrollTop = cur ? Math.max(0, cur.offsetTop - list.offsetTop - 6) : 0;
+  } else {
+    list.scrollTop = keep;
+  }
+}
+
+function renderQaChrome() {
+  const bank = qaLoadBank();
+  document.querySelectorAll('#qa-seg button').forEach(b => b.classList.toggle('active', b.dataset.v === qaView));
+  const catsEl = document.getElementById('qa-cats');
+  if (catsEl) {
+    if (qaView === 'here' && !qaTerms().length) {
+      catsEl.innerHTML = '';
+    } else {
+      const n = Number(currentSlide) || 1;
+      const chip = (id, label, cnt, here) => `<span class="qa-chip${String(qaCat) === String(id) ? ' active' : ''}${here ? ' here' : ''}" onclick="qaSetCat('${id}')">${qaEsc(label)}<b>${cnt}</b></span>`;
+      catsEl.innerHTML = chip('all', '전체', bank.items.length, false) + bank.cats.map(c =>
+        chip(String(c.id), c.label, bank.items.filter(it => it.cat === c.id).length, c.id !== 0 && (c.slides || []).includes(n))).join('');
+    }
+  }
+}
+
+function renderQa(scrollToCurrent) {
+  if (!qaMode) return;
+  qaRenderedSlide = Number(currentSlide) || 1;
+  renderQaChrome();
+  renderQaList(scrollToCurrent);
+  renderQaFocus();
+  renderQaMemo();
+}
+
+function qaOnSlide(n) {
+  if (!qaMode || Number(n) === qaRenderedSlide) return;
+  qaRenderedSlide = Number(n);
+  renderQaChrome();
+  renderQaList(true);
+}
+
+function qaSetView(v) {
+  qaView = v;
+  localStorage.setItem('figteam_ppt_qa_view', v);
+  renderQaChrome();
+  renderQaList(true);
+}
+
+function qaSetCat(id) {
+  qaCat = id;
+  localStorage.setItem('figteam_ppt_qa_cat', id);
+  renderQaChrome();
+  renderQaList(false);
+  const list = document.getElementById('qa-list');
+  if (list && id !== 'all') list.scrollTop = 0;
+}
+
+let qaSearchTimer = null;
+function qaSearchInput(v) {
+  qaQuery = v || '';
+  clearTimeout(qaSearchTimer);
+  qaSearchTimer = setTimeout(() => { renderQaChrome(); renderQaList(false); }, 120);
+}
+
+function qaToggle(id) {
+  const el = document.querySelector(`.qa-item[data-qa="${CSS.escape(id)}"]`);
+  const open = el ? !el.classList.contains('open') : true;
+  qaOpenState[id] = open;
+  document.querySelectorAll(`.qa-item[data-qa="${CSS.escape(id)}"]`).forEach(x => x.classList.toggle('open', open));
+}
+
+// 검색·카테고리를 풀고 그 질문으로 스크롤
+function qaJump(id) {
+  const it = qaById[id];
+  if (!it) return;
+  qaOpenState[id] = true;
+  qaQuery = '';
+  const s = document.getElementById('qa-search');
+  if (s) s.value = '';
+  if (qaView === 'here' && !(it.slides || []).includes(Number(currentSlide))) qaView = 'cat';
+  if (qaCat !== 'all' && String(qaCat) !== String(it.cat)) qaCat = 'all';
+  renderQaChrome();
+  renderQaList(false);
+  const el = document.querySelector(`#qa-list .qa-item[data-qa="${CSS.escape(id)}"]`);
+  if (el) el.scrollIntoView({ block: 'start', behavior: 'smooth' });
+}
+
+function qaGotoPage(n) {
+  if (Number(n) === Number(currentSlide)) return;
+  goToSlide(Number(n), true);
+}
+
+// ── 공유 상태 (서버 SSE 'qa') ──
+function qaApplyShared(d) {
+  if (!d || typeof d !== 'object') return;
+  const prevFocus = qaShared.focus || {};
+  qaShared = { rev: Number(d.rev || 0), pads: d.pads || {}, focus: d.focus || { id: '', by: '', at: 0 } };
+  const f = qaShared.focus;
+  const focusChanged = (f.id || '') !== (prevFocus.id || '') || Number(f.at || 0) !== Number(prevFocus.at || 0);
+  if (focusChanged) {
+    const fresh = f.id && Number(f.at || 0) > qaSeenFocusAt && f.by !== qaName;
+    if (fresh && qaSeenFocusAt > 0) {
+      const it = qaById[f.id] || qaLoadBank() && qaById[f.id];
+      showPptToast(`📌 ${f.by}: ${f.id} ${(it ? it.q : '').slice(0, 40)}… — Q 키로 답변 보기`);
+    }
+    qaSeenFocusAt = Math.max(qaSeenFocusAt, Number(f.at || 0)) || 1;
+    if (qaMode) {
+      document.querySelectorAll('#qa-list .qa-item').forEach(el => {
+        const on = el.dataset.qa === f.id;
+        el.classList.toggle('pinned', on);
+        const b = el.querySelector('.qa-pin');
+        if (b) { b.classList.toggle('on', on); b.textContent = on ? '📌 띄움 해제' : '📌 지금 질문'; }
+      });
+    }
+  }
+  qaUpdateFocusDots();
+  if (qaMode) { renderQaFocus(); renderQaMemo(); }
+}
+
+function qaSyncButtons() {
+  const on = qaMode && scriptPaneOpen;
+  const btn = document.getElementById('btn-qa-toggle');
+  if (btn) {
+    btn.style.background = on ? '#3b1d5c' : '#1e293b';
+    btn.style.borderColor = on ? '#c084fc' : '#475569';
+    btn.style.color = on ? '#f3e8ff' : '#cbd5e1';
+  }
+  qaUpdateFocusDots();
+}
+
+function qaUpdateFocusDots() {
+  const has = !!(qaShared.focus && qaShared.focus.id);
+  const tab = document.getElementById('pane-tab-qa');
+  const btn = document.getElementById('btn-qa-toggle');
+  const seen = qaMode && scriptPaneOpen;
+  if (tab) tab.classList.toggle('has-focus', has && !qaMode);
+  if (btn) btn.classList.toggle('has-focus', has && !seen);
+}
+
+function renderQaFocus() {
+  const box = document.getElementById('qa-focus');
+  if (!box) return;
+  const f = qaShared.focus || {};
+  const it = f.id ? qaLoadBank() && qaById[f.id] : null;
+  if (!it) { box.classList.remove('show'); box.innerHTML = ''; return; }
+  const sig = f.id + '|' + f.at + '|' + qaQuery + '|' + currentSlide;
+  if (box.dataset.sig === sig && box.classList.contains('show')) return;
+  box.dataset.sig = sig;
+  box.innerHTML = `<div class="qa-focus-head">📌 <span class="grow">${qaEsc(f.by || '팀원')} 님이 띄운 지금 질문 · ${qaEsc(it.id)} ${qaPages(it)}</span>
+      <button type="button" class="sc-btn" onclick="qaToggleFocusFold()" title="답변 접기/펼치기 (질문은 계속 고정)">${qaFocusFolded ? '▸ 답 보기' : '▾ 답 접기'}</button>
+      <button type="button" class="sc-btn" onclick="qaJump('${qaEsc(it.id)}')" title="목록에서 이 질문 위치로">목록</button>
+      <button type="button" class="sc-btn" onclick="qaPin('')" title="전원 화면에서 내립니다">✕ 해제</button></div>
+    <div class="qa-focus-q">${qaInline(it.q)}</div>
+    <div class="qa-focus-a qa-a">${qaFormat(it.a)}</div>`;
+  box.classList.add('show');
+  box.classList.toggle('folded', qaFocusFolded);
+}
+
+function qaToggleFocusFold() {
+  qaFocusFolded = !qaFocusFolded;
+  localStorage.setItem('figteam_ppt_qa_focus_fold', qaFocusFolded ? '1' : '0');
+  const box = document.getElementById('qa-focus');
+  if (box) box.dataset.sig = '';
+  renderQaFocus();
+}
+
+async function qaPost(body) {
+  try {
+    const r = await fetch('/api/ppt/action', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    return await r.json();
+  } catch (e) { return { status: 'error' }; }
+}
+
+async function qaPin(id) {
+  if (!qaName) { qaNamePicking = true; renderQaMemo(true); showPptToast('먼저 아래 공유 메모에서 내 이름을 고르세요.', true); return; }
+  const cur = qaShared.focus && qaShared.focus.id;
+  const next = (id && id === cur) ? '' : id;
+  const d = await qaPost({ action: 'qa_focus', id: next, name: qaName });
+  if (d && d.status !== 'ok') showPptToast('📌 공유 실패 — 서버 연결을 확인하세요.', true);
+}
+
+// ── 실시간 공유 메모 ──
+function qaServerNow() {
+  return Date.now() / 1000 + (typeof serverClockOffset === 'number' ? serverClockOffset : 0);
+}
+
+function qaAgo(at) {
+  const s = Math.max(0, Math.round(qaServerNow() - Number(at || 0)));
+  if (s < 60) return s + '초 전';
+  if (s < 3600) return Math.floor(s / 60) + '분 전';
+  return Math.floor(s / 3600) + '시간 전';
+}
+
+function renderQaMemo(force) {
+  const memo = document.getElementById('qa-memo');
+  if (!memo) return;
+  memo.classList.toggle('collapsed', qaMemoCollapsed);
+  const colBtn = document.getElementById('qa-memo-col');
+  if (colBtn) colBtn.textContent = qaMemoCollapsed ? '▴ 펼치기' : '▾ 접기';
+  const meEl = document.getElementById('qa-memo-me');
+  if (meEl) meEl.textContent = qaName ? ('나: ' + qaName + ' ▾') : '이름 선택 ▾';
+  const others = document.getElementById('qa-others');
+  if (others) {
+    const nowS = qaServerNow();
+    const pads = Object.entries(qaShared.pads || {}).filter(([nm]) => nm !== qaName)
+      .sort((a, b) => Number(b[1].at || 0) - Number(a[1].at || 0));
+    const otherCount = pads.length;
+    const cnt = document.getElementById('qa-memo-count');
+    if (cnt) cnt.textContent = otherCount ? `팀원 ${otherCount}명 작성 중/작성됨` : '입력하면 바로 팀원 화면에 보입니다';
+    others.innerHTML = pads.length ? pads.map(([nm, p]) => {
+      const typing = nowS - Number(p.at || 0) < 3;
+      return `<div class="qa-pad"><div class="qa-pad-head"><b>${qaEsc(nm)}</b>${typing ? '<span class="typing">● 입력 중</span>' : ''}<span>${qaAgo(p.at)}</span></div><div class="qa-pad-text">${qaInline(p.text)}</div></div>`;
+    }).join('') : '<div class="qa-empty" style="padding:4px 2px;">아직 팀원 메모가 없습니다. 질문이 들어오면 키워드·답변 힌트를 적어 주세요.</div>';
+  }
+  const mine = document.getElementById('qa-mine');
+  const names = document.getElementById('qa-names');
+  const picking = !qaName || qaNamePicking;
+  if (names) {
+    names.style.display = picking ? 'flex' : 'none';
+    if (picking && (force || !names.dataset.built)) {
+      names.dataset.built = '1';
+      names.innerHTML = '<span>내 이름:</span>' + QA_TEAM.map(nm =>
+        `<span class="qa-chip${nm === qaName ? ' active' : ''}" onclick="qaSetName('${nm}')">${nm}</span>`).join('') +
+        '<input type="text" id="qa-name-custom" maxlength="24" placeholder="직접 입력 후 Enter" onkeydown="if(event.key===\'Enter\')qaSetName(this.value)">';
+    }
+  }
+  if (mine) {
+    mine.style.display = picking ? 'none' : 'flex';
+    const ta = document.getElementById('qa-memo-input');
+    const serverMine = (qaShared.pads || {})[qaName];
+    // 내 메모는 입력 중이면 로컬이 기준. 방금 보낸 직후의 늦은 에코(옛 내용)로 덮지 않는다
+    if (ta && document.activeElement !== ta && !qaPadTimer) {
+      const sv = serverMine ? serverMine.text : '';
+      const recent = Date.now() - qaPadLastSend < 3000;
+      if (ta.value !== sv && !(recent && sv !== qaPadSentText)) ta.value = sv;
+    }
+  }
+}
+
+function qaSetName(nm) {
+  nm = String(nm || '').trim().slice(0, 24);
+  if (!nm) return;
+  const prev = qaName;
+  qaName = nm;
+  qaNamePicking = false;
+  localStorage.setItem('figteam_ppt_qa_name', nm);
+  const nb = document.getElementById('qa-names');
+  if (nb) nb.dataset.built = '';
+  if (prev && prev !== nm) qaPadSentText = null;
+  renderQaMemo(true);
+  qaUpdateFocusDots();
+  const ta = document.getElementById('qa-memo-input');
+  if (ta) setTimeout(() => ta.focus(), 30);
+}
+
+function qaPickName() {
+  qaNamePicking = !qaNamePicking || !qaName;
+  const nb = document.getElementById('qa-names');
+  if (nb) nb.dataset.built = '';
+  renderQaMemo(true);
+}
+
+function qaToggleMemo() {
+  qaMemoCollapsed = !qaMemoCollapsed;
+  localStorage.setItem('figteam_ppt_qa_memo', qaMemoCollapsed ? '0' : '1');
+  renderQaMemo();
+}
+
+async function qaPadSend() {
+  clearTimeout(qaPadTimer);
+  qaPadTimer = null;
+  const ta = document.getElementById('qa-memo-input');
+  if (!ta || !qaName) return;
+  const text = ta.value.slice(0, 2000);
+  if (text === qaPadSentText) return;
+  qaPadSentText = text;
+  qaPadLastSend = Date.now();
+  const d = await qaPost({ action: 'qa_pad', name: qaName, text });
+  if (!d || d.status !== 'ok') qaPadSentText = null;
+}
+
+// 타이핑 중에도 0.7초마다는 보내고, 멈추면 0.25초 뒤 마지막 내용을 보낸다
+function qaPadInput() {
+  clearTimeout(qaPadTimer);
+  qaPadTimer = null;
+  if (Date.now() - qaPadLastSend > 700) qaPadSend();
+  else qaPadTimer = setTimeout(qaPadSend, 250);
+}
+
+function qaPadClear() {
+  const ta = document.getElementById('qa-memo-input');
+  if (!ta) return;
+  ta.value = '';
+  qaPadSend();
+  ta.focus();
+}
+
+// ── 탭 전환 ──
+function setPaneMode(mode) {
+  if (isGuestCastMode) return;
+  qaMode = mode === 'qa';
+  localStorage.setItem('figteam_ppt_pane_mode', qaMode ? 'qa' : 'script');
+  const pane = document.getElementById('script-pane');
+  if (pane) pane.classList.toggle('qa-mode', qaMode);
+  const ts = document.getElementById('pane-tab-script');
+  const tq = document.getElementById('pane-tab-qa');
+  if (ts) ts.classList.toggle('active', !qaMode);
+  if (tq) tq.classList.toggle('active', qaMode);
+  qaSyncButtons();
+  if (qaMode) {
+    renderQa(true);
+  } else if (typeof renderScriptPane === 'function') {
+    renderScriptPane(currentSlide, true);
+  }
+}
+
+// 상단 [❓ Q&A] · Q 키: 닫혀 있거나 스크립트 탭이면 Q&A 열기, Q&A 탭이면 스크립트로
+function toggleQaMode() {
+  if (isGuestCastMode) return;
+  if (!scriptPaneOpen) { toggleScriptPane(true); setPaneMode('qa'); return; }
+  setPaneMode(qaMode ? 'script' : 'qa');
+}
+
+async function qaInit() {
+  if (isGuestCastMode) return;
+  qaLoadBank();
+  if (!QA_TEAM.includes(qaName) && !qaName && myName) qaName = myName;
+  setPaneMode(localStorage.getItem('figteam_ppt_pane_mode') === 'qa' ? 'qa' : 'script');
+  try {
+    const r = await fetch('/api/ppt/qa', { cache: 'no-store' });
+    if (r.ok) qaApplyShared(await r.json());
+  } catch (e) {}
+  // 입력 중 표시·"n초 전" 갱신
+  setInterval(() => { if (qaMode && scriptPaneOpen && !qaMemoCollapsed) renderQaMemo(); }, 2000);
+}
+
 // 초기화
 audioGateInit();
 initScriptPane();
+qaInit();
 initYtController();
 initThumbnails();
 renderSlide(1);
