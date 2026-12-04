@@ -875,6 +875,8 @@ def web_sync_fields_locked() -> dict:
         "web_cmd": ppt_state.get("web_cmd") or {},
         "web_status": ppt_state.get("web_status") or {},
         "web_volume": int(ppt_state.get("web_volume", 40)),
+        # 발표에서 건너뛸 슬라이드(현재 덱) — 다음/이전 이동 시 생략
+        "hidden_slides": sorted(int(x) for x in ((ppt_state.get("hidden_slides") or {}).get(deck) or [])),
     }
 
 
@@ -998,6 +1000,8 @@ def default_state():
         "qa_pads": {},
         "qa_focus": {"id": "", "by": "", "at": 0.0},
         "qa_rev": 0,
+        # 숨김 슬라이드 {덱ID: [슬라이드번호, ...]}
+        "hidden_slides": {},
         # 진행자·팀원 → 송출 화면 원격 명령 (start / reset), 송출 화면 → 전원 진행 상태 보고
         "web_cmd": {"id": 0, "cmd": "", "slide": 0, "by": "", "at": 0.0},
         "web_status": {},
@@ -1019,7 +1023,7 @@ def load_state():
                 "active_deck_id", "active_deck_name", "active_deck_type",
                 "deck_version", "aspect_ratio",
                 "slides", "media", "current_slide", "total_slides", "presenter",
-                "presenter_lock", "updated_by", "web_embeds", "web_volume", "yt_volume", "yt_rate", "scripts", "scripts_rev", "talk", "qa_pads", "qa_focus", "qa_rev", "last_updated",
+                "presenter_lock", "updated_by", "web_embeds", "web_volume", "yt_volume", "yt_rate", "scripts", "scripts_rev", "talk", "qa_pads", "qa_focus", "qa_rev", "hidden_slides", "last_updated",
             ):
                 if k in saved:
                     st[k] = saved[k]
@@ -1054,7 +1058,7 @@ def save_state_locked():
                 "active_deck_id", "active_deck_name", "active_deck_type",
                 "deck_version", "aspect_ratio",
                 "slides", "media", "current_slide", "total_slides", "presenter",
-                "presenter_lock", "updated_by", "last_updated", "web_embeds", "web_volume", "yt_volume", "yt_rate", "scripts", "scripts_rev", "talk", "qa_pads", "qa_focus", "qa_rev",
+                "presenter_lock", "updated_by", "last_updated", "web_embeds", "web_volume", "yt_volume", "yt_rate", "scripts", "scripts_rev", "talk", "qa_pads", "qa_focus", "qa_rev", "hidden_slides",
             )
         }
         tmp = STATE_FILE + ".tmp"
@@ -1433,7 +1437,7 @@ REPLICA_MAX_DECK_BYTES = 1024 * 1024 * 1024
 REPLICA_STATE_KEYS = (
     "active_deck_id", "active_deck_name", "active_deck_type", "deck_version", "aspect_ratio",
     "slides", "media", "current_slide", "total_slides", "presenter",
-    "presenter_lock", "updated_by", "last_updated", "web_embeds", "web_volume", "yt_volume", "yt_rate", "scripts", "scripts_rev", "talk", "qa_pads", "qa_focus", "qa_rev",
+    "presenter_lock", "updated_by", "last_updated", "web_embeds", "web_volume", "yt_volume", "yt_rate", "scripts", "scripts_rev", "talk", "qa_pads", "qa_focus", "qa_rev", "hidden_slides",
 )
 DECK_ID_RE = re.compile(r"deck_[A-Za-z0-9_-]{6,60}")
 
@@ -2934,10 +2938,10 @@ class PptHandler(BaseHTTPRequestHandler):
                         ppt_state["last_updated"] = time.time()
                         save_state_locked()
                         notify_state_change_locked()
-                    elif act in ("set_script", "set_scripts_bulk", "reorder_part") and \
+                    elif act in ("set_script", "set_scripts_bulk", "reorder_part", "set_hidden") and \
                             (ppt_state.get("talk") or {}).get("phase") in ("ready", "live"):
                         self.send_json({"status": "denied",
-                                        "message": "발표 준비·발표 중에는 스크립트·순서를 수정할 수 없습니다. 발표 종료 후 수정하세요."}, status=423)
+                                        "message": "발표 준비·발표 중에는 스크립트·순서·숨김을 수정할 수 없습니다. 발표 종료 후 수정하세요."}, status=423)
                         return
                     elif act == "set_script":
                         did = str(data.get("deck_id") or ppt_state.get("active_deck_id") or "default").strip()[:64]
@@ -3085,6 +3089,10 @@ class PptHandler(BaseHTTPRequestHandler):
                             if did in embeds and isinstance(embeds.get(did), dict):
                                 embeds[did] = _reorder_slide_map(embeds[did], from_s, to_s)
                                 ppt_state["web_embeds"] = embeds
+                            hid_all = dict(ppt_state.get("hidden_slides") or {})
+                            if hid_all.get(did):   # 숨김은 슬라이드 화면을 따라 이동
+                                hid_all[did] = sorted({_remap_slide_index(int(x), from_s, to_s) for x in hid_all[did]})
+                                ppt_state["hidden_slides"] = hid_all
                             # manifest.json 갱신 (재시작 및 1차/2차 복제 일관성 유지)
                             dpath = os.path.abspath(os.path.join(DECKS_DIR, did))
                             mpath = os.path.join(dpath, "manifest.json")
@@ -3138,6 +3146,32 @@ class PptHandler(BaseHTTPRequestHandler):
                             "scripts_rev": ppt_state["scripts_rev"],
                             "deck_version": ppt_state.get("deck_version", 1),
                         })
+                        return
+                    elif act == "set_hidden":
+                        did = str(data.get("deck_id") or ppt_state.get("active_deck_id") or "default").strip()[:64]
+                        try:
+                            slide_no = int(data.get("slide") or 0)
+                        except (TypeError, ValueError):
+                            slide_no = 0
+                        total = int(ppt_state.get("total_slides") or 0)
+                        if slide_no < 1 or (did == ppt_state.get("active_deck_id") and slide_no > total):
+                            self.send_json({"status": "error", "message": "유효하지 않은 슬라이드 번호입니다."}, status=400)
+                            return
+                        hid_all = dict(ppt_state.get("hidden_slides") or {})
+                        cur = set(int(x) for x in (hid_all.get(did) or []))
+                        if bool(data.get("hidden", slide_no not in cur)):
+                            cur.add(slide_no)
+                        else:
+                            cur.discard(slide_no)
+                        if did == ppt_state.get("active_deck_id") and total and len(cur) >= total:
+                            self.send_json({"status": "error", "message": "모든 슬라이드를 숨길 수는 없습니다."}, status=400)
+                            return
+                        hid_all[did] = sorted(cur)
+                        ppt_state["hidden_slides"] = hid_all
+                        ppt_state["last_updated"] = time.time()
+                        save_state_locked()
+                        notify_state_change_locked()
+                        self.send_json({"status": "ok", "deck_id": did, "hidden_slides": hid_all[did]})
                         return
                     elif act in ("qa_pad", "qa_focus"):
                         # Q&A 공유는 발표 중에도 허용 (스크립트 잠금과 무관)

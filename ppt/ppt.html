@@ -1718,6 +1718,16 @@
   .qa-mine textarea:focus { outline: none; border-color: #c084fc; box-shadow: 0 0 0 2px rgba(192,132,252,0.25); }
   .qa-names { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; font-size: 11px; color: #94a3b8; }
   .qa-names input { width: 110px; background: #020617; border: 1px solid #334155; border-radius: 6px; color: #fff; font-size: 11.5px; padding: 3px 7px; }
+
+  /* ───── 숨김 슬라이드 (발표 때 다음/이전에서 생략) ───── */
+  .thumb-item.hidden-slide { opacity: 0.38; text-decoration: line-through; border-style: dashed; }
+  .thumb-item.hidden-slide.active { opacity: 0.8; }
+  .thumb-item .thumb-hide-tag { font-size: 11px; text-decoration: none; }
+  .part-slide-chip.is-hidden { opacity: 0.45; text-decoration: line-through; border-style: dashed !important; }
+  .sc-btn.hide-on { background: #7c2d12; border-color: #f97316; color: #ffedd5; }
+  .hidden-slide-badge { display: none; position: absolute; top: 10px; left: 10px; z-index: 30; background: rgba(124,45,18,0.92); border: 1px solid #f97316; color: #ffedd5; font-size: 12px; font-weight: 800; padding: 4px 10px; border-radius: 999px; pointer-events: auto; cursor: pointer; }
+  .hidden-slide-badge.show { display: inline-block; }
+  body.zep-clean-mode .hidden-slide-badge { display: none !important; }
 </style>
 </head>
 <body>
@@ -1800,6 +1810,7 @@
     <div class="slide-pane" id="slide-pane">
       <div class="slide-frame" id="slide-frame">
         <div id="laser-dot"><span id="laser-tag"></span></div>
+        <div class="hidden-slide-badge" id="hidden-slide-badge" onclick="toggleSlideHidden()" title="이 슬라이드는 발표 때 [다음]/[이전]에서 건너뜁니다. 클릭: 숨김 해제 (발표 준비·발표 중에는 변경 불가)">🙈 숨김 슬라이드 — 발표 때 건너뜀</div>
         <div class="slide-content" id="slide-content">
           <!-- JS로 현재 슬라이드 동적 렌더링 -->
         </div>
@@ -1922,6 +1933,7 @@
           <div class="reorder-step-btns">
             <button type="button" class="sc-btn" id="btn-part-move-prev" onclick="moveSlideInPart(-1)" title="내 파트 안에서 현재 항목을 앞 장과 교환 (칩 드래그도 가능)">◀ 앞으로</button>
             <button type="button" class="sc-btn" id="btn-part-move-next" onclick="moveSlideInPart(1)" title="내 파트 안에서 현재 항목을 뒤 장과 교환 (칩 드래그도 가능)">뒤로 ▶</button>
+            <button type="button" class="sc-btn" id="btn-slide-hide" onclick="toggleSlideHidden()" title="발표에서 이 장을 쓰지 않으면 숨깁니다 — [다음]/[이전]을 누르면 건너뜁니다 (전원 공유)">🙈 이 장 숨기기</button>
           </div>
         </div>
       </div>
@@ -4172,6 +4184,7 @@ function webRenderPanel() {
 // SSE·폴링 공통: 서버 상태 반영
 function applyWebSync(d) {
   if (!d || !('web_embed_map' in d)) return;
+  if (Array.isArray(d.hidden_slides)) applyHiddenSlides(d.hidden_slides);
   const next = { m: d.web_embed_map || {}, s: d.web_slots || [], c: d.web_clips || {} };
   const mapChanged = JSON.stringify(next) !== JSON.stringify({ m: webEmbedMap, s: webSlots, c: webClips });
   webEmbedMap = next.m; webSlots = next.s; webClips = next.c;
@@ -4324,6 +4337,7 @@ function renderSlide(idx) {
   updateYtControllerUi();
   renderScriptPane(idx);
 
+  refreshHiddenUi();
   // 썸네일 활성화 상태 동기화 (조상 컨테이너 스크롤 없이 #thumb-bar 내부만 중앙 정렬)
   const thumbBar = document.getElementById('thumb-bar');
   document.querySelectorAll('.thumb-item').forEach((el, i) => {
@@ -4360,6 +4374,7 @@ function initThumbnails() {
         <span>${pnum}p</span>${vidBadge}
       </div>`;
     }).join('');
+    setTimeout(refreshHiddenUi, 0);
   } else {
     bar.innerHTML = SLIDES.map(s => 
       `<div class="thumb-item ${s.num === currentSlide ? 'active' : ''}" onclick="goToSlide(${s.num}, true)">
@@ -4447,18 +4462,74 @@ function updatePresenterUi() {
   }
 }
 
+// 숨김 슬라이드는 다음/이전에서 건너뛴다 (썸네일·파트 칩 직접 클릭은 그대로 열림 → 편집·해제 가능)
+function nextVisibleSlide(from, dir) {
+  for (let n = from + dir; n >= 1 && n <= totalSlides; n += dir) {
+    if (!hiddenSlides.has(n)) return n;
+  }
+  return 0;
+}
 function nextSlide() {
   if (isGuestCastMode) return;
-  if (currentSlide < totalSlides) {
-    goToSlide(currentSlide + 1, true);
-  }
+  const n = nextVisibleSlide(currentSlide, 1);
+  if (n) goToSlide(n, true);
+  else if (currentSlide < totalSlides) showPptToast('뒤쪽 슬라이드는 모두 숨김 상태입니다.', true);
 }
 
 function prevSlide() {
   if (isGuestCastMode) return;
-  if (currentSlide > 1) {
-    goToSlide(currentSlide - 1, true);
+  const n = nextVisibleSlide(currentSlide, -1);
+  if (n) goToSlide(n, true);
+  else if (currentSlide > 1) showPptToast('앞쪽 슬라이드는 모두 숨김 상태입니다.', true);
+}
+
+let hiddenSlides = new Set();
+function applyHiddenSlides(list) {
+  const next = new Set((list || []).map(Number));
+  const same = next.size === hiddenSlides.size && [...next].every(n => hiddenSlides.has(n));
+  if (same) return;
+  hiddenSlides = next;
+  refreshHiddenUi();
+  try { renderTalkBar(); } catch (e) {}
+}
+function refreshHiddenUi() {
+  document.querySelectorAll('#thumb-bar .thumb-item').forEach((el, i) => {
+    const h = hiddenSlides.has(i + 1);
+    el.classList.toggle('hidden-slide', h);
+    let tag = el.querySelector('.thumb-hide-tag');
+    if (h && !tag) { tag = document.createElement('span'); tag.className = 'thumb-hide-tag'; tag.textContent = '🙈'; tag.title = '숨김 — 발표 때 건너뜀'; el.appendChild(tag); }
+    if (!h && tag) tag.remove();
+  });
+  document.querySelectorAll('#part-slides-strip .part-slide-chip').forEach(el => {
+    const m = String(el.getAttribute('onclick') || '').match(/jumpToPartSlide\((\d+)\)/);
+    if (m) el.classList.toggle('is-hidden', hiddenSlides.has(Number(m[1])));
+  });
+  const cur = hiddenSlides.has(Number(currentSlide));
+  const badge = document.getElementById('hidden-slide-badge');
+  if (badge) badge.classList.toggle('show', cur && !isGuestCastMode);
+  const btn = document.getElementById('btn-slide-hide');
+  if (btn) {
+    btn.classList.toggle('hide-on', cur);
+    btn.textContent = cur ? '👁 숨김 해제' : '🙈 이 장 숨기기';
   }
+}
+async function toggleSlideHidden(slideNo) {
+  if (isGuestCastMode) return;
+  const n = Number(slideNo || currentSlide);
+  const hide = !hiddenSlides.has(n);
+  try {
+    const r = await fetch('/api/ppt/action', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'set_hidden', deck_id: activeDeckId, slide: n, hidden: hide, actor: myName || '' })
+    });
+    const d = await r.json();
+    if (d.status === 'ok') {
+      applyHiddenSlides(d.hidden_slides || []);
+      showPptToast(hide ? `🙈 ${n}장 숨김 — 발표 때 [다음]/[이전]에서 건너뜁니다.` : `👁 ${n}장 숨김 해제`);
+    } else {
+      showPptToast(d.message || '숨김 변경 실패', true);
+    }
+  } catch (e) { showPptToast('숨김 변경 실패 — 서버 연결을 확인하세요.', true); }
 }
 
 // ZEP 화면 공유 모드 토글 (상하단 바 숨김)
@@ -5292,6 +5363,7 @@ function talkSlideHasMedia(no) {
 }
 // 슬라이드 적정 시간 {sec, words, speech, media, est}
 function talkTarget(no) {
+  if (hiddenSlides.has(Number(no))) return { sec: 0, words: 0, speech: 0, media: 0, est: false, hidden: true, mediaPending: false };
   const it = scriptMap[String(no)] || {};
   const raw = String(it.text || '').trim();
   const words = talkCleanText(raw).split(/\s+/).filter(Boolean).length;
@@ -6673,6 +6745,7 @@ function renderScriptPartBar(curNo) {
     chips.push(`<button type="button" draggable="true" ondragstart="onPartChipDragStart(event,${i})" ondragover="onPartChipDragOver(event)" ondragleave="onPartChipDragLeave(event)" ondrop="onPartChipDrop(event,${i})" class="part-slide-chip ${hasText ? 'has-text' : ''} ${isCur ? 'current' : ''}" onclick="jumpToPartSlide(${i})" title="${i}장${escScriptHtml(ti)} (${hasText ? '작성됨' : '미작성'}) · 드래그하여 파트 내 순서 변경">${i}p${hasText ? '✓' : '○'}</button>`);
   }
   stripEl.innerHTML = chips.join('');
+  if (typeof refreshHiddenUi === 'function') refreshHiddenUi();
 
   const pBtn = document.getElementById('btn-part-move-prev');
   const nBtn = document.getElementById('btn-part-move-next');
@@ -6802,7 +6875,7 @@ function renderScriptPane(idx, keepScroll = false) {
   const nextHead = document.getElementById('script-next-head');
   const nextText = document.getElementById('script-next-text');
   if (nextBox && nextHead && nextText) {
-    const nextNo = sNo + 1;
+    const nextNo = nextVisibleSlide(sNo, 1) || (totalSlides + 1);   // 숨김 장은 건너뛴 다음 장
     nextBox.style.display = 'block';
     if (nextNo <= totalSlides) {
       nextBox.classList.remove('is-last');
